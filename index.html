@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="apple-touch-icon" href="favicon.png" />
+  <title>CSEC.303 | Pixel Art Creator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-block">
+      <h1><span class="course-code">CSEC.303</span><span class="brand-separator"> | </span><span>Pixel Art Creator</span></h1>
+      <p class="subtitle">Digital Image Processing</p>
+    </div>
+
+    <nav class="top-actions" aria-label="Editor actions">
+      <button id="toolsToggleBtn" class="top-action" type="button" aria-expanded="false" aria-controls="controlsPanel">Tools</button>
+      <button id="outputsToggleBtn" class="top-action" type="button" aria-expanded="false" aria-controls="exportPanel">Outputs</button>
+      <span class="top-divider" aria-hidden="true"></span>
+      <button id="saveProjectBtn" class="top-action" type="button" title="Save locally and download a project file (Ctrl+S)">Save</button>
+      <button id="continueProjectBtn" class="top-action" type="button" disabled title="Continue the last project saved in this browser">Continue</button>
+      <button id="openProjectBtn" class="top-action" type="button" title="Open a .csec303pixel project (Ctrl+O)">Open</button>
+      <input id="projectFileInput" type="file" accept=".csec303pixel,.json,application/json" hidden />
+      <button id="adminModeBtn" class="top-action admin-entry" type="button" aria-haspopup="dialog">Admin</button>
+      <button id="resetBtn" class="top-action danger" type="button">Reset</button>
+    </nav>
+  </header>
+
+  <main class="app-shell">
+    <section class="workspace-panel">
+      <div class="workspace-toolbar">
+        <div class="matrix-summary">
+          <strong id="matrixLabel">30 × 30 matrix</strong>
+          <span id="pixelCountLabel">900 pixels</span>
+        </div>
+        <span id="referenceMoveHint" class="key-hint">WASD pan · R center · wheel zoom up to 500%</span>
+        <div class="zoom-controls" title="Use the mouse wheel over the canvas to zoom from 50% to 500%">
+          <button id="zoomOutBtn" class="icon-button" type="button" aria-label="Zoom out">−</button>
+          <span id="zoomLabel">100%</span>
+          <button id="zoomInBtn" class="icon-button" type="button" aria-label="Zoom in">＋</button>
+        </div>
+      </div>
+
+      <div id="canvasViewport" class="canvas-viewport" tabindex="0" aria-label="Pixel canvas. Use W A S D to pan the zoomed canvas and R to center the view.">
+        <div id="canvasScrollSpace" class="canvas-scroll-space">
+          <div id="pixelStage" class="pixel-stage">
+            <img id="referenceImage" alt="Uploaded reference" draggable="false" />
+            <canvas id="pixelGrid" class="pixel-canvas" aria-label="Pixel drawing matrix"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="statusbar">
+        <span id="statusText">Upload a reference image or start drawing.</span>
+        <span id="cursorInfo">Pixel: —</span>
+      </div>
+    </section>
+
+    <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
+
+    <aside id="controlsPanel" class="panel drawer drawer-left controls-panel" aria-label="Tools">
+      <div class="drawer-head">
+        <div>
+          <strong>Tools</strong>
+          <span>Reference, grid and drawing</span>
+        </div>
+        <button class="drawer-close" type="button" data-close-drawer aria-label="Close tools">×</button>
+      </div>
+
+      <div class="drawer-scroll">
+        <section class="control-group">
+          <h2>Reference Image</h2>
+          <label class="file-drop" for="imageUpload">
+            <span class="file-icon">＋</span>
+            <strong>Choose an image</strong>
+            <small>PNG, JPG, or WEBP</small>
+          </label>
+          <input id="imageUpload" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+
+          <label class="row-label">
+            <span>Reference opacity</span>
+            <output id="opacityValue">45%</output>
+          </label>
+          <input id="opacitySlider" type="range" min="0" max="100" value="45" />
+
+          <label class="toggle-row">
+            <input id="showReference" type="checkbox" checked />
+            <span>Show reference image</span>
+          </label>
+        </section>
+
+        <section class="control-group">
+          <h2>Pixel Matrix</h2>
+          <div class="preset-buttons" role="group" aria-label="Automatic pixel density">
+            <button id="simplePresetBtn" class="preset active" type="button">Simple <span>~30</span></button>
+            <button id="largePresetBtn" class="preset" type="button">Large <span>~60</span></button>
+          </div>
+          <p id="imageInfo" class="image-info">No image yet · defaults to 30 × 30</p>
+
+          <details class="custom-grid">
+            <summary>Custom size <span class="custom-limit">(max 200)</span></summary>
+            <div class="two-col">
+              <label>
+                <span>Columns</span>
+                <input id="gridCols" type="number" min="4" max="200" value="30" />
+              </label>
+              <label>
+                <span>Rows</span>
+                <input id="gridRows" type="number" min="4" max="200" value="30" />
+              </label>
+            </div>
+            <button id="applyGridBtn" class="button secondary" type="button">Apply Custom Size</button>
+          </details>
+
+          <label class="toggle-row">
+            <input id="showGrid" type="checkbox" checked />
+            <span>Show grid lines</span>
+          </label>
+        </section>
+
+        <section class="control-group">
+          <h2>Drawing</h2>
+          <div class="tool-buttons" role="group" aria-label="Drawing tools">
+            <button class="tool active" type="button" data-tool="pencil">✎ Pencil</button>
+            <button class="tool" type="button" data-tool="eraser">⌫ Eraser</button>
+            <button class="tool" type="button" data-tool="picker">⌾ Pick</button>
+          </div>
+
+          <label class="color-row">
+            <span>Pixel color</span>
+            <input id="colorPicker" type="color" value="#111827" />
+          </label>
+
+          <div class="color-readout">
+            <div><span>HEX</span><strong id="hexValue">#111827</strong></div>
+            <div><span>RGB</span><strong id="rgbValue">17, 24, 39</strong></div>
+          </div>
+
+          <div class="palette" aria-label="Quick colors">
+            <button class="swatch" data-color="#000000" style="--swatch:#000000" aria-label="Black"></button>
+            <button class="swatch" data-color="#ffffff" style="--swatch:#ffffff" aria-label="White"></button>
+            <button class="swatch" data-color="#ef4444" style="--swatch:#ef4444" aria-label="Red"></button>
+            <button class="swatch" data-color="#22c55e" style="--swatch:#22c55e" aria-label="Green"></button>
+            <button class="swatch" data-color="#3b82f6" style="--swatch:#3b82f6" aria-label="Blue"></button>
+            <button class="swatch" data-color="#eab308" style="--swatch:#eab308" aria-label="Yellow"></button>
+            <button class="swatch" data-color="#a855f7" style="--swatch:#a855f7" aria-label="Purple"></button>
+            <button class="swatch" data-color="#f97316" style="--swatch:#f97316" aria-label="Orange"></button>
+          </div>
+
+          <div id="imagePaletteWrap" class="image-palette-wrap" hidden>
+            <div class="image-palette-label">
+              <strong>Image Palette</strong>
+              <span>dominant colors</span>
+            </div>
+            <div id="imagePalette" class="image-palette" aria-label="Colors extracted from the uploaded image"></div>
+          </div>
+
+          <button id="eyedropperBtn" class="button secondary" type="button">Pick color from screen</button>
+          <p id="eyedropperNote" class="microcopy">Uses the browser EyeDropper API when available.</p>
+        </section>
+
+        <section class="control-group">
+          <h2>Color-by-Number Assist</h2>
+          <p class="help-text">Generate a numbered guide from the uploaded image. Correctly colored cells clear their number automatically. Use <strong>F1–F10</strong> to select guide colors 1–10.</p>
+          <div class="assist-buttons">
+            <button id="generateGuideBtn" class="button secondary no-top" type="button">Generate Guide</button>
+            <button id="toggleGuideBtn" class="button secondary no-top" type="button" disabled>Show Guide</button>
+          </div>
+          <div id="guideLegendWrap" class="guide-legend-wrap" hidden>
+            <div class="guide-legend-head">
+              <strong>Guide Legend</strong>
+              <span id="guideLegendMeta">0 colors used</span>
+            </div>
+            <div id="guideLegend" class="guide-legend"></div>
+          </div>
+        </section>
+
+        <section id="adminToolsSection" class="control-group admin-tools" hidden>
+          <div class="admin-section-head">
+            <h2>Admin Mode</h2>
+            <span class="admin-badge">UNLOCKED</span>
+          </div>
+          <p class="help-text">Instructor shortcut: convert the uploaded reference directly into pixel art using the current matrix resolution.</p>
+          <button id="autoGeneratePixelArtBtn" class="button admin-primary" type="button">Auto Generate Pixel Art</button>
+          <button id="lockAdminBtn" class="button secondary" type="button">Lock Admin Mode</button>
+        </section>
+      </div>
+    </aside>
+
+    <aside id="exportPanel" class="panel drawer drawer-right export-panel" aria-label="Outputs">
+      <div class="drawer-head">
+        <div>
+          <strong>Outputs</strong>
+          <span>RGB, grayscale and channels</span>
+        </div>
+        <button class="drawer-close" type="button" data-close-drawer aria-label="Close outputs">×</button>
+      </div>
+
+      <div class="drawer-scroll">
+        <section class="control-group no-divider">
+          <p class="help-text">The Combined RGB preview adds the separated red, green and blue channels back together to reconstruct the original pixel-art colors.</p>
+
+          <div class="preview-list">
+            <article class="preview-card">
+              <div class="preview-heading"><div><strong>Combined RGB</strong><span>R + G + B → original colors</span></div><button class="download-link" data-export="color" type="button">PNG</button></div>
+              <canvas id="previewColor" width="160" height="160"></canvas>
+            </article>
+
+            <article class="preview-card">
+              <div class="preview-heading"><div><strong>Monochrome</strong><span>Grayscale luminance</span></div><button class="download-link" data-export="mono" type="button">PNG</button></div>
+              <canvas id="previewMono" width="160" height="160"></canvas>
+            </article>
+
+            <article class="preview-card channel-red">
+              <div class="preview-heading"><div><strong>Red Channel</strong><span>R values only</span></div><button class="download-link" data-export="red" type="button">PNG</button></div>
+              <canvas id="previewRed" width="160" height="160"></canvas>
+            </article>
+
+            <article class="preview-card channel-green">
+              <div class="preview-heading"><div><strong>Green Channel</strong><span>G values only</span></div><button class="download-link" data-export="green" type="button">PNG</button></div>
+              <canvas id="previewGreen" width="160" height="160"></canvas>
+            </article>
+
+            <article class="preview-card channel-blue">
+              <div class="preview-heading"><div><strong>Blue Channel</strong><span>B values only</span></div><button class="download-link" data-export="blue" type="button">PNG</button></div>
+              <canvas id="previewBlue" width="160" height="160"></canvas>
+            </article>
+          </div>
+
+          <button id="downloadAllBtn" class="button primary" type="button">Download All 5 PNGs</button>
+        </section>
+
+        <section class="learning-note">
+          <strong>Digital image reminder</strong>
+          <p>Each colored pixel stores three intensity values: <b>R</b>, <b>G</b>, and <b>B</b>. Separating them gives three channel images; adding the channels together reconstructs the RGB color.</p>
+        </section>
+      </div>
+    </aside>
+  </main>
+
+  <div id="adminModal" class="modal-backdrop" hidden>
+    <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="adminModalTitle">
+      <div class="admin-modal-head">
+        <div>
+          <strong id="adminModalTitle">Admin Mode</strong>
+          <span>Instructor access</span>
+        </div>
+        <button id="closeAdminModalBtn" class="drawer-close" type="button" aria-label="Close admin login">×</button>
+      </div>
+      <form id="adminLoginForm" class="admin-login-form">
+        <label for="adminCodeInput">Access code</label>
+        <input id="adminCodeInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="6-digit code" required />
+        <p id="adminLoginMessage" class="admin-login-message" aria-live="polite"></p>
+        <div class="admin-modal-actions">
+          <button id="cancelAdminLoginBtn" class="button secondary no-top" type="button">Cancel</button>
+          <button class="button admin-primary" type="submit">Unlock</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <img class="site-footer-mark" src="footer-mark.png" alt="" aria-hidden="true" />
+
+  <script src="app.js"></script>
+</body>
+</html>
