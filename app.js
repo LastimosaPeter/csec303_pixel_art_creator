@@ -301,9 +301,9 @@ function renderGuideLegend(legend) {
         <strong>${entry.hex.toUpperCase()}</strong>
         <span>${entry.count} cell${entry.count === 1 ? "" : "s"}</span>
       </span>
-      <kbd class="guide-chip-key">F${entry.number}</kbd>
+      <kbd class="guide-chip-key">${shortcutDigitForNumber(entry.number)}</kbd>
     `;
-    button.title = `F${entry.number} · Guide ${entry.number} · ${entry.hex.toUpperCase()} · ${entry.count} cell${entry.count === 1 ? "" : "s"}`;
+    button.title = `${shortcutDigitForNumber(entry.number)} · Guide ${entry.number} · ${entry.hex.toUpperCase()} · ${entry.count} cell${entry.count === 1 ? "" : "s"}`;
     button.addEventListener("click", () => {
       state.color = entry.hex;
       updateColorReadout();
@@ -318,31 +318,30 @@ function renderGuideLegend(legend) {
   refreshFloatingPaletteFromImage();
 }
 
-// F1–F10 select guide colors when available. By default, F1–F8 fall back
-// to the built-in quick palette shown in the Drawing section.
+// Number keys 1–9 and 0 select guide colors when available. By default,
+// 1–8 fall back to the visible quick palette colors.
 document.addEventListener("keydown", (event) => {
   if (isTypingTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
 
-  const match = /^F([1-9]|10)$/i.exec(event.key);
-  if (!match) return;
+  const keyNumber = numberFromShortcutKey(event.key);
+  if (!keyNumber) return;
 
-  const keyNumber = Number(match[1]);
   const guideEntry = state.guideLegend.find((item) => item.number === keyNumber);
   if (guideEntry) {
     event.preventDefault();
     event.stopPropagation();
     state.color = guideEntry.hex;
     updateColorReadout();
-    statusText.textContent = `F${keyNumber} · Guide color ${keyNumber} selected: ${guideEntry.hex.toUpperCase()}`;
+    statusText.textContent = `${shortcutDigitForNumber(keyNumber)} · Guide color ${keyNumber} selected: ${guideEntry.hex.toUpperCase()}`;
     return;
   }
 
-  if (keyNumber >= 1 && keyNumber <= 8 && floatingPaletteColors[keyNumber - 1]) {
+  if (keyNumber >= 1 && keyNumber <= floatingPaletteColors.length && floatingPaletteColors[keyNumber - 1]) {
     event.preventDefault();
     event.stopPropagation();
     state.color = floatingPaletteColors[keyNumber - 1];
     updateColorReadout();
-    statusText.textContent = `F${keyNumber} · Palette color selected: ${state.color.toUpperCase()}`;
+    statusText.textContent = `${shortcutDigitForNumber(keyNumber)} · Quick color selected: ${state.color.toUpperCase()}`;
   }
 }, true);
 
@@ -862,9 +861,9 @@ function renderFloatingPalette(colors, sourceLabel = "Quick Palette", maxColors 
     button.className = "floating-palette-swatch";
     button.style.setProperty("--swatch", hex);
     button.dataset.color = hex;
-    button.title = `F${index + 1} · ${hex.toUpperCase()}`;
+    button.title = `${shortcutDigitForNumber(index + 1)} · ${hex.toUpperCase()}`;
     button.setAttribute("aria-label", `Palette color ${index + 1}: ${hex.toUpperCase()}`);
-    button.innerHTML = `<kbd>F${index + 1}</kbd>`;
+    button.innerHTML = `<kbd>${shortcutDigitForNumber(index + 1)}</kbd>`;
     button.addEventListener("click", () => {
       state.color = hex;
       updateColorReadout();
@@ -2420,6 +2419,15 @@ const PROJECT_RECOVERY_KEY = "autosave-recovery";
 
 function clonePlain(value) {
   return JSON.parse(JSON.stringify(value));
+}
+
+function shortcutDigitForNumber(number) {
+  return number === 10 ? "0" : String(number);
+}
+
+function numberFromShortcutKey(key) {
+  if (!/^[0-9]$/.test(key)) return null;
+  return key === "0" ? 10 : Number(key);
 }
 
 function buildProjectSnapshot() {
