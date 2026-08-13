@@ -45,9 +45,68 @@ const cursorInfo = $("cursorInfo");
 const ADMIN_ACCESS_CODE = "052502";
 const REMINDER_DISMISSED_KEY = "csec303_save_reminder_dismissed";
 const MAX_UNDO_STEPS = 20;
+const ZOOM_APPLY_INTERVAL_MS = 48;
+let zoomApplyTimer = 0;
+let zoomSettleTimer = 0;
+let pendingZoomRecenter = false;
+let lastZoomApplyAt = 0;
+
+function nextPaint() {
+  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}
+
+function showProcessingOverlay(title = "Processing…", detail = "Please wait a moment.") {
+  const overlay = $("processingOverlay");
+  if (!overlay) return;
+  $("processingTitle").textContent = title;
+  $("processingDetail").textContent = detail;
+  overlay.hidden = false;
+}
+
+function updateProcessingOverlay(title, detail) {
+  if ($("processingTitle") && title) $("processingTitle").textContent = title;
+  if ($("processingDetail") && detail) $("processingDetail").textContent = detail;
+}
+
+function hideProcessingOverlay() {
+  const overlay = $("processingOverlay");
+  if (overlay) overlay.hidden = true;
+}
+
+function showZoomBusy() {
+  const indicator = $("zoomBusyIndicator");
+  if (!indicator) return;
+  indicator.textContent = state.zoom >= 3
+    ? "Updating zoom… high zoom may take a moment"
+    : "Updating zoom…";
+  indicator.hidden = false;
+  clearTimeout(zoomSettleTimer);
+  zoomSettleTimer = window.setTimeout(() => {
+    indicator.hidden = true;
+  }, 260);
+}
+
+function scheduleZoomApply(options = {}) {
+  pendingZoomRecenter = pendingZoomRecenter || Boolean(options.recenter);
+  showZoomBusy();
+  if (zoomApplyTimer) return;
+
+  const elapsed = performance.now() - lastZoomApplyAt;
+  const delay = Math.max(0, ZOOM_APPLY_INTERVAL_MS - elapsed);
+  zoomApplyTimer = window.setTimeout(() => {
+    zoomApplyTimer = 0;
+    requestAnimationFrame(() => {
+      const recenter = pendingZoomRecenter;
+      pendingZoomRecenter = false;
+      applyZoom({ recenter });
+      lastZoomApplyAt = performance.now();
+    });
+  }, delay);
+}
 const AUTOSAVE_INTERVAL_MS = 25000;
 const MIN_BRUSH_SIZE = 0;
 const MAX_BRUSH_SIZE = 3;
+const MOBILE_ADVISORY_DISMISSED_KEY = "csec303_mobile_advisory_dismissed";
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -224,6 +283,7 @@ function renderGuideLegend(legend) {
     meta.textContent = "0 colors used";
     updateGuideButtonState();
     updateGuideProgress();
+    refreshFloatingPaletteFromImage();
     return;
   }
 
@@ -255,6 +315,7 @@ function renderGuideLegend(legend) {
   wrap.hidden = false;
   updateGuideButtonState();
   updateGuideProgress();
+  refreshFloatingPaletteFromImage();
 }
 
 // F1–F10 select guide colors when available. By default, F1–F8 fall back
@@ -579,6 +640,40 @@ function showSaveReminder() {
   reminder.hidden = false;
 }
 
+function syncTopbarHeightVar() {
+  const topbar = document.querySelector(".topbar");
+  if (!topbar) return;
+  document.documentElement.style.setProperty("--topbar-height-dynamic", `${Math.round(topbar.getBoundingClientRect().height)}px`);
+}
+
+function shouldShowMobileAdvisory() {
+  const narrowViewport = window.innerWidth <= 1024;
+  const touchDevice = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+  return narrowViewport || touchDevice;
+}
+
+function updateMobileAdvisory() {
+  const advisory = $("mobileAdvisory");
+  if (!advisory) return;
+
+  syncTopbarHeightVar();
+
+  let dismissed = false;
+  try {
+    dismissed = localStorage.getItem(MOBILE_ADVISORY_DISMISSED_KEY) === "1";
+  } catch (error) {}
+
+  advisory.hidden = dismissed || !shouldShowMobileAdvisory();
+}
+
+function dismissMobileAdvisory() {
+  const advisory = $("mobileAdvisory");
+  if (advisory) advisory.hidden = true;
+  try {
+    localStorage.setItem(MOBILE_ADVISORY_DISMISSED_KEY, "1");
+  } catch (error) {}
+}
+
 function dismissSaveReminder() {
   const reminder = $("saveReminder");
   if (reminder) reminder.hidden = true;
@@ -747,7 +842,7 @@ function shufflePalette(values) {
   return copy;
 }
 
-function renderFloatingPalette(colors, sourceLabel = "Quick Palette") {
+function renderFloatingPalette(colors, sourceLabel = "Quick Palette", maxColors = 8) {
   const container = $("floatingPaletteColors");
   const label = $("floatingPaletteLabel");
   if (!container || !label) return;
@@ -755,7 +850,7 @@ function renderFloatingPalette(colors, sourceLabel = "Quick Palette") {
   const normalized = colors
     .map((item) => typeof item === "string" ? item : item?.hex)
     .filter((hex) => /^#[0-9a-f]{6}$/i.test(hex || ""))
-    .slice(0, 8);
+    .slice(0, maxColors);
 
   floatingPaletteColors = normalized.length ? normalized : [...DEFAULT_FLOATING_PALETTE];
   label.textContent = sourceLabel;
@@ -787,10 +882,15 @@ function syncFloatingPaletteSelection() {
 }
 
 function refreshFloatingPaletteFromImage() {
-  if (state.imagePalette.length) {
-    renderFloatingPalette(shufflePalette(state.imagePalette.map((color) => color.hex)), "Image Palette");
+  if (state.guideLegend.length) {
+    const orderedGuideColors = [...state.guideLegend]
+      .sort((a, b) => a.number - b.number)
+      .map((entry) => entry.hex);
+    renderFloatingPalette(orderedGuideColors, "Guide Palette", 10);
+  } else if (state.imagePalette.length) {
+    renderFloatingPalette(shufflePalette(state.imagePalette.map((color) => color.hex)), "Image Palette", 8);
   } else {
-    renderFloatingPalette(DEFAULT_FLOATING_PALETTE, "Quick Palette");
+    renderFloatingPalette(DEFAULT_FLOATING_PALETTE, "Quick Palette", 8);
   }
 }
 
@@ -1458,31 +1558,72 @@ document.addEventListener("keydown", (event) => {
   statusText.textContent = "Canvas panned with WASD · R centers the view.";
 });
 
-$("imageUpload").addEventListener("change", (event) => {
+$("imageUpload").addEventListener("change", async (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
 
+  showProcessingOverlay(
+    "Loading reference image…",
+    file.size > 5 * 1024 * 1024
+      ? "This is a larger image. Reading and preparing it may take a few seconds."
+      : "Reading the image and preparing the editor."
+  );
+  statusText.textContent = "Loading reference image…";
+  await nextPaint();
+
   const reader = new FileReader();
+  reader.onerror = () => {
+    hideProcessingOverlay();
+    statusText.textContent = "The image could not be read. Please try another PNG, JPG, or WEBP file.";
+    event.target.value = "";
+  };
+
   reader.onload = () => {
-    referenceImage.onload = () => {
-      state.imageWidth = referenceImage.naturalWidth;
-      state.imageHeight = referenceImage.naturalHeight;
-      invalidateReferenceSampleCache();
-      referenceImage.style.display = $("showReference").checked ? "block" : "none";
-      updateImagePalette();
-      state.guideAssignments = [];
-      state.guideEnabled = false;
-      renderGuideLegend([]);
-      applyAutoPreset(state.presetLongSide, true);
-      state.undoStack = [];
-      state.redoStack = [];
-      updateUndoButtonState();
-      const auto = calculateAutoGrid(state.presetLongSide);
-      updateImageStats();
-      setDirty(true);
-      statusText.textContent = `${auto.orientation} image detected · grid set to ${auto.cols} × ${auto.rows}.`;
-      requestAnimationFrame(() => centerCanvasView(false));
-      $("canvasViewport").focus({ preventScroll: true });
+    referenceImage.onerror = () => {
+      hideProcessingOverlay();
+      statusText.textContent = "The image could not be decoded. Please try another image.";
+      event.target.value = "";
+      referenceImage.onerror = null;
+    };
+
+    referenceImage.onload = async () => {
+      try {
+        updateProcessingOverlay("Analyzing image…", "Detecting dimensions and extracting dominant colors.");
+        await nextPaint();
+
+        state.imageWidth = referenceImage.naturalWidth;
+        state.imageHeight = referenceImage.naturalHeight;
+        invalidateReferenceSampleCache();
+        referenceImage.style.display = $("showReference").checked ? "block" : "none";
+        updateImagePalette();
+
+        updateProcessingOverlay("Building pixel workspace…", "Preparing the matrix, guide data, and previews.");
+        await nextPaint();
+
+        state.guideAssignments = [];
+        state.guideEnabled = false;
+        renderGuideLegend([]);
+        applyAutoPreset(state.presetLongSide, true);
+        state.undoStack = [];
+        state.redoStack = [];
+        updateUndoButtonState();
+        const auto = calculateAutoGrid(state.presetLongSide);
+        updateImageStats();
+        setDirty(true);
+
+        updateProcessingOverlay("Almost ready…", "Centering the canvas and finishing the preview.");
+        await nextPaint();
+        centerCanvasView(false);
+        $("canvasViewport").focus({ preventScroll: true });
+        statusText.textContent = `${auto.orientation} image detected · grid set to ${auto.cols} × ${auto.rows}.`;
+      } catch (error) {
+        console.error(error);
+        statusText.textContent = "The image loaded, but the editor could not finish processing it.";
+      } finally {
+        referenceImage.onload = null;
+        referenceImage.onerror = null;
+        hideProcessingOverlay();
+      }
     };
     referenceImage.src = reader.result;
   };
@@ -1550,6 +1691,12 @@ $("resetBtn").addEventListener("click", async () => {
   )) return;
 
   // Reset should behave like a fresh page load, not like a canvas-only clear.
+  hideProcessingOverlay();
+  clearTimeout(zoomApplyTimer);
+  clearTimeout(zoomSettleTimer);
+  zoomApplyTimer = 0;
+  pendingZoomRecenter = false;
+  if ($("zoomBusyIndicator")) $("zoomBusyIndicator").hidden = true;
   endHandPan();
   stopOriginalCompare();
   if (state.guideProgressFrame) {
@@ -1854,7 +2001,7 @@ function applyZoom(options = {}) {
   const viewport = $("canvasViewport");
   const space = $("canvasScrollSpace");
   const stage = $("pixelStage");
-  const gutter = 48;
+  const gutter = window.innerWidth <= 820 ? 12 : 48;
 
   // Remember the point currently under the middle of the viewport.
   // This prevents zooming from drifting to the right or bottom.
@@ -1887,7 +2034,10 @@ function applyZoom(options = {}) {
   stage.style.height = `${stageHeight}px`;
 
   const spaceWidth = Math.max(viewport.clientWidth, stageWidth + gutter * 2);
-  const spaceHeight = Math.max(viewport.clientHeight, stageHeight + gutter * 2);
+  const mobileTopAligned = window.innerWidth <= 820;
+  const spaceHeight = mobileTopAligned
+    ? Math.max(viewport.clientHeight, stageHeight + gutter * 2 + 14)
+    : Math.max(viewport.clientHeight, stageHeight + gutter * 2);
   space.style.width = `${spaceWidth}px`;
   space.style.height = `${spaceHeight}px`;
 
@@ -1915,21 +2065,35 @@ function applyZoom(options = {}) {
 
 $("canvasViewport").addEventListener("wheel", (event) => {
   event.preventDefault();
+  if (!$("processingOverlay")?.hidden) return;
+
+  // Wheel/trackpad events can fire far faster than layout can update. Change
+  // the requested zoom immediately, but apply the expensive layout at a
+  // controlled cadence so rapid scrolling does not queue dozens of redraws.
   const step = event.deltaY < 0 ? 0.1 : -0.1;
-  state.zoom = clamp(Math.round((state.zoom + step) * 10) / 10, 0.5, 5);
-  applyZoom();
+  const nextZoom = clamp(Math.round((state.zoom + step) * 10) / 10, 0.5, 5);
+  if (nextZoom === state.zoom) return;
+  state.zoom = nextZoom;
+  $("zoomLabel").textContent = `${Math.round(state.zoom * 100)}%`;
+  scheduleZoomApply();
 }, { passive: false });
 
-window.addEventListener("resize", () => applyZoom());
+window.addEventListener("resize", () => scheduleZoomApply());
 
 $("zoomInBtn").addEventListener("click", () => {
-  state.zoom = Math.min(5, state.zoom + 0.1);
-  applyZoom();
+  const nextZoom = Math.min(5, Math.round((state.zoom + 0.1) * 10) / 10);
+  if (nextZoom === state.zoom) return;
+  state.zoom = nextZoom;
+  $("zoomLabel").textContent = `${Math.round(state.zoom * 100)}%`;
+  scheduleZoomApply();
 });
 
 $("zoomOutBtn").addEventListener("click", () => {
-  state.zoom = Math.max(0.5, state.zoom - 0.1);
-  applyZoom();
+  const nextZoom = Math.max(0.5, Math.round((state.zoom - 0.1) * 10) / 10);
+  if (nextZoom === state.zoom) return;
+  state.zoom = nextZoom;
+  $("zoomLabel").textContent = `${Math.round(state.zoom * 100)}%`;
+  scheduleZoomApply();
 });
 
 if (!window.EyeDropper) {
@@ -2021,6 +2185,34 @@ document.addEventListener("keydown", (event) => {
 }, true);
 
 syncAdminUi();
+
+const mobileMenuBtn = $("mobileMenuBtn");
+const topActions = $("topActions");
+
+function setMobileMenuOpen(open) {
+  if (!mobileMenuBtn || !topActions) return;
+  const shouldOpen = Boolean(open && window.innerWidth <= 820);
+  topActions.classList.toggle("mobile-menu-open", shouldOpen);
+  mobileMenuBtn.setAttribute("aria-expanded", String(shouldOpen));
+  mobileMenuBtn.setAttribute("aria-label", shouldOpen ? "Close menu" : "Open menu");
+}
+
+mobileMenuBtn?.addEventListener("click", (event) => {
+  event.stopPropagation();
+  setMobileMenuOpen(!topActions.classList.contains("mobile-menu-open"));
+});
+
+topActions?.addEventListener("click", (event) => {
+  if (window.innerWidth <= 820 && event.target.closest("button")) {
+    setMobileMenuOpen(false);
+  }
+});
+
+document.addEventListener("pointerdown", (event) => {
+  if (window.innerWidth > 820 || !topActions?.classList.contains("mobile-menu-open")) return;
+  if (event.target.closest("#topActions, #mobileMenuBtn")) return;
+  setMobileMenuOpen(false);
+});
 
 const controlsPanel = $("controlsPanel");
 const exportPanel = $("exportPanel");
@@ -2183,10 +2375,18 @@ makePanelDraggable(exportPanel);
 window.addEventListener("resize", () => {
   clampPanelToWorkspace(controlsPanel);
   clampPanelToWorkspace(exportPanel);
+  if (window.innerWidth > 820) setMobileMenuOpen(false);
+  applyZoom();
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && anyDrawerOpen()) {
+  if (event.key !== "Escape") return;
+  if (topActions?.classList.contains("mobile-menu-open")) {
+    event.preventDefault();
+    setMobileMenuOpen(false);
+    return;
+  }
+  if (anyDrawerOpen()) {
     event.preventDefault();
     closeDrawers();
   }
@@ -2566,6 +2766,10 @@ document.addEventListener("keydown", (event) => {
 $("undoBtn").addEventListener("click", undoLastChange);
 $("redoBtn").addEventListener("click", redoLastChange);
 $("dismissReminderBtn").addEventListener("click", dismissSaveReminder);
+$("dismissMobileAdvisoryBtn").addEventListener("click", dismissMobileAdvisory);
+
+window.addEventListener("resize", updateMobileAdvisory);
+window.addEventListener("orientationchange", updateMobileAdvisory);
 
 window.addEventListener("beforeunload", (event) => {
   if (!state.isDirty) return;
@@ -2620,6 +2824,9 @@ $("discardRecoveryBtn").addEventListener("click", async () => {
 
 setInterval(autosaveRecovery, AUTOSAVE_INTERVAL_MS);
 checkRecoveryOnStartup();
+
+syncTopbarHeightVar();
+updateMobileAdvisory();
 
 refreshContinueAvailability();
 syncDrawerUi();

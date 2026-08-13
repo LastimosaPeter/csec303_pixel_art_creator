@@ -18,7 +18,11 @@
       <p class="subtitle">Digital Image Processing</p>
     </div>
 
-    <nav class="top-actions" aria-label="Editor actions">
+    <button id="mobileMenuBtn" class="mobile-menu-btn" type="button" aria-expanded="false" aria-controls="topActions" aria-label="Open menu">
+      <span></span><span></span><span></span>
+    </button>
+
+    <nav id="topActions" class="top-actions" aria-label="Editor actions">
       <button id="toolsToggleBtn" class="top-action" type="button" aria-expanded="false" aria-controls="controlsPanel">Tools</button>
       <button id="outputsToggleBtn" class="top-action" type="button" aria-expanded="false" aria-controls="exportPanel">Outputs</button>
       <span class="top-divider" aria-hidden="true"></span>
@@ -39,6 +43,11 @@
     <button id="dismissReminderBtn" class="save-reminder-close" type="button" aria-label="Dismiss save reminder">Got it</button>
   </div>
 
+  <div id="mobileAdvisory" class="mobile-advisory" hidden>
+    <div class="mobile-advisory-copy"><strong>Best on desktop:</strong> This site works on phones and tablets, but a desktop or laptop gives the best experience for drawing, shortcuts, and exports.</div>
+    <button id="dismissMobileAdvisoryBtn" class="mobile-advisory-close" type="button" aria-label="Dismiss mobile advisory">OK</button>
+  </div>
+
   <main class="app-shell">
     <section class="workspace-panel">
       <div class="workspace-toolbar">
@@ -51,6 +60,7 @@
           <button id="zoomOutBtn" class="icon-button" type="button" aria-label="Zoom out">−</button>
           <span id="zoomLabel">100%</span>
           <button id="zoomInBtn" class="icon-button" type="button" aria-label="Zoom in">＋</button>
+          <span id="zoomBusyIndicator" class="zoom-busy-indicator" hidden aria-live="polite">Updating zoom…</span>
         </div>
       </div>
 
@@ -299,6 +309,16 @@
     </aside>
   </main>
 
+
+  <div id="processingOverlay" class="processing-overlay" hidden role="status" aria-live="assertive" aria-busy="true">
+    <div class="processing-card">
+      <div class="processing-spinner" aria-hidden="true"></div>
+      <div class="processing-copy">
+        <strong id="processingTitle">Processing image…</strong>
+        <span id="processingDetail">Please wait while the editor prepares your reference.</span>
+      </div>
+    </div>
+  </div>
 
   <div id="recoveryModal" class="modal-backdrop" hidden>
     <section class="utility-modal" role="dialog" aria-modal="true" aria-labelledby="recoveryModalTitle">
