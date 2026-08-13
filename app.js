@@ -16,19 +16,38 @@ const state = {
   lastPaintedIndex: -1,
   renderCellPx: 16,
   adminUnlocked: false,
+  undoStack: [],
+  redoStack: [],
+  currentStrokeChanges: null,
+  brushSize: 0,
+  colorResolution: "full",
+  compareActive: false,
+  referenceSampleCache: null,
+  guideProgressFrame: 0,
+  quantizationPaletteCache: null,
+  quantizationPixelsVersion: 0,
+  isDirty: false,
 };
 
 const $ = (id) => document.getElementById(id);
 
 const grid = $("pixelGrid");
 const gridCtx = grid.getContext("2d", { alpha: true });
+const gridOverlay = $("gridOverlay");
+const gridOverlayCtx = gridOverlay.getContext("2d", { alpha: true });
 const referenceImage = $("referenceImage");
 const colorPicker = $("colorPicker");
+const floatingPalettePicker = $("floatingPalettePicker");
 const statusText = $("statusText");
 const cursorInfo = $("cursorInfo");
 
 // Static-site convenience lock only; this is not intended as secure authentication.
 const ADMIN_ACCESS_CODE = "052502";
+const REMINDER_DISMISSED_KEY = "csec303_save_reminder_dismissed";
+const MAX_UNDO_STEPS = 20;
+const AUTOSAVE_INTERVAL_MS = 25000;
+const MIN_BRUSH_SIZE = 0;
+const MAX_BRUSH_SIZE = 3;
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -170,9 +189,11 @@ function updateImagePalette() {
 
   try {
     renderImagePalette(extractImagePalette(referenceImage, 10));
+    refreshFloatingPaletteFromImage();
   } catch (error) {
     console.warn("Could not extract image palette:", error);
     renderImagePalette([]);
+    refreshFloatingPaletteFromImage();
   }
 }
 
@@ -202,6 +223,7 @@ function renderGuideLegend(legend) {
     wrap.hidden = true;
     meta.textContent = "0 colors used";
     updateGuideButtonState();
+    updateGuideProgress();
     return;
   }
 
@@ -232,27 +254,35 @@ function renderGuideLegend(legend) {
 
   wrap.hidden = false;
   updateGuideButtonState();
+  updateGuideProgress();
 }
 
-// F1–F10 select the corresponding Color-by-Number guide color.
-// Capture the event early so browser defaults such as F1 Help or F5 Refresh
-// do not interrupt a student's drawing session while a guide color is available.
+// F1–F10 select guide colors when available. By default, F1–F8 fall back
+// to the built-in quick palette shown in the Drawing section.
 document.addEventListener("keydown", (event) => {
   if (isTypingTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
 
   const match = /^F([1-9]|10)$/i.exec(event.key);
   if (!match) return;
 
-  const guideNumber = Number(match[1]);
-  const entry = state.guideLegend.find((item) => item.number === guideNumber);
-  if (!entry) return;
+  const keyNumber = Number(match[1]);
+  const guideEntry = state.guideLegend.find((item) => item.number === keyNumber);
+  if (guideEntry) {
+    event.preventDefault();
+    event.stopPropagation();
+    state.color = guideEntry.hex;
+    updateColorReadout();
+    statusText.textContent = `F${keyNumber} · Guide color ${keyNumber} selected: ${guideEntry.hex.toUpperCase()}`;
+    return;
+  }
 
-  event.preventDefault();
-  event.stopPropagation();
-
-  state.color = entry.hex;
-  updateColorReadout();
-  statusText.textContent = `F${guideNumber} · Guide color ${guideNumber} selected: ${entry.hex.toUpperCase()}`;
+  if (keyNumber >= 1 && keyNumber <= 8 && floatingPaletteColors[keyNumber - 1]) {
+    event.preventDefault();
+    event.stopPropagation();
+    state.color = floatingPaletteColors[keyNumber - 1];
+    updateColorReadout();
+    statusText.textContent = `F${keyNumber} · Palette color selected: ${state.color.toUpperCase()}`;
+  }
 }, true);
 
 function updateGuideButtonState() {
@@ -303,6 +333,7 @@ function autoGeneratePixelArtFromReference() {
     return;
   }
 
+  pushUndoSnapshot();
   const data = getReferenceSampleData();
   if (!data) return;
 
@@ -316,6 +347,8 @@ function autoGeneratePixelArtFromReference() {
   }
 
   state.pixels = generated;
+  state.quantizationPixelsVersion += 1;
+  state.quantizationPaletteCache = null;
   state.guideAssignments = [];
   state.guideLegend = [];
   state.guideEnabled = false;
@@ -379,14 +412,501 @@ function generateColorByNumberGuide() {
   state.guideEnabled = true;
   renderGuideLegend(used);
   renderEditor();
+  updateGuideProgress();
+  setDirty(true);
   statusText.textContent = `Color-by-number guide ready · ${used.length} colors mapped across ${(state.cols * state.rows).toLocaleString()} cells.`;
+}
+
+
+function currentProjectTitle() {
+  return `${state.isDirty ? "• " : ""}CSEC.303 | Pixel Art Creator`;
+}
+
+function setDirty(value = true) {
+  state.isDirty = Boolean(value);
+  document.title = currentProjectTitle();
+}
+
+function updateUndoButtonState() {
+  const undoBtn = $("undoBtn");
+  const redoBtn = $("redoBtn");
+  if (undoBtn) undoBtn.disabled = state.undoStack.length === 0;
+  if (redoBtn) redoBtn.disabled = state.redoStack.length === 0;
+}
+
+function snapshotProjectForUndo() {
+  return {
+    cols: state.cols,
+    rows: state.rows,
+    presetLongSide: state.presetLongSide,
+    pixels: [...state.pixels],
+    guideAssignments: clonePlain(state.guideAssignments),
+    guideLegend: clonePlain(state.guideLegend),
+    guideEnabled: state.guideEnabled,
+  };
+}
+
+function pushUndoAction(action, clearRedo = true) {
+  state.undoStack.push(action);
+  if (state.undoStack.length > MAX_UNDO_STEPS) state.undoStack.shift();
+  if (clearRedo) state.redoStack = [];
+  updateUndoButtonState();
+}
+
+function pushUndoSnapshot() {
+  pushUndoAction({ type: "snapshot", snapshot: snapshotProjectForUndo() });
+}
+
+function updateImageInfoForCurrentState(prefix = "") {
+  if (state.imageWidth && state.imageHeight) {
+    const orientation = state.imageWidth === state.imageHeight ? "Square" : (state.imageWidth > state.imageHeight ? "Landscape" : "Portrait");
+    $("imageInfo").textContent = `${prefix}${orientation} · ${state.imageWidth} × ${state.imageHeight} image → ${state.cols} × ${state.rows} pixels`;
+  } else {
+    $("imageInfo").textContent = `${prefix}${state.cols} × ${state.rows} pixels`;
+  }
+}
+
+function restoreUndoSnapshot(snapshot) {
+  state.cols = snapshot.cols;
+  state.rows = snapshot.rows;
+  state.presetLongSide = clamp(Number(snapshot.presetLongSide) || state.presetLongSide || 30, 4, 200);
+  state.pixels = snapshot.pixels.map((pixel) => typeof pixel === "string" ? pixel : null);
+  state.guideAssignments = Array.isArray(snapshot.guideAssignments) ? clonePlain(snapshot.guideAssignments) : [];
+  state.guideLegend = Array.isArray(snapshot.guideLegend) ? clonePlain(snapshot.guideLegend) : [];
+  state.guideEnabled = Boolean(snapshot.guideEnabled && state.guideAssignments.length === state.pixels.length);
+
+  $("gridCols").value = state.cols;
+  $("gridRows").value = state.rows;
+  $("simplePresetBtn").classList.toggle("active", state.presetLongSide === 30);
+  $("largePresetBtn").classList.toggle("active", state.presetLongSide === 60);
+
+  if (state.imageWidth && state.imageHeight) {
+    $("pixelStage").style.aspectRatio = `${state.imageWidth} / ${state.imageHeight}`;
+  } else {
+    $("pixelStage").style.aspectRatio = `${state.cols} / ${state.rows}`;
+  }
+
+  state.quantizationPixelsVersion += 1;
+  state.quantizationPaletteCache = null;
+  invalidateReferenceSampleCache();
+  configureEditorCanvas();
+  updateMatrixInfo();
+  updateImageStats();
+  updateImageInfoForCurrentState();
+  renderGuideLegend(state.guideLegend);
+  updateGuideButtonState();
+  updateGuideProgress();
+  renderEditor();
+  updatePreviews();
+  applyZoom();
+  requestAnimationFrame(() => centerCanvasView(false));
+}
+
+function inverseHistoryAction(action) {
+  if (action?.type === "cells" && Array.isArray(action.changes)) {
+    return {
+      type: "cells",
+      changes: action.changes.map((change) => ({
+        index: change.index,
+        previousColor: Number.isInteger(change.index) && change.index >= 0 && change.index < state.pixels.length
+          ? (state.pixels[change.index] ?? null)
+          : null,
+      })),
+    };
+  }
+  return { type: "snapshot", snapshot: snapshotProjectForUndo() };
+}
+
+function applyHistoryAction(action) {
+  if (action?.type === "cells" && Array.isArray(action.changes)) {
+    for (const change of action.changes) {
+      if (!Number.isInteger(change.index) || change.index < 0 || change.index >= state.pixels.length) continue;
+      state.pixels[change.index] = change.previousColor ?? null;
+    }
+    state.quantizationPixelsVersion += 1;
+    state.quantizationPaletteCache = null;
+    renderEditor();
+    updatePreviews();
+    scheduleGuideProgressUpdate();
+    return action.changes.length;
+  }
+
+  const snapshot = action?.type === "snapshot" ? action.snapshot : action;
+  restoreUndoSnapshot(snapshot);
+  scheduleGuideProgressUpdate();
+  return 0;
+}
+
+function undoLastChange() {
+  if (!state.undoStack.length) {
+    statusText.textContent = "Nothing to undo yet.";
+    return;
+  }
+  const action = state.undoStack.pop();
+  const inverse = inverseHistoryAction(action);
+  const count = applyHistoryAction(action);
+  state.redoStack.push(inverse);
+  if (state.redoStack.length > MAX_UNDO_STEPS) state.redoStack.shift();
+  updateUndoButtonState();
+  setDirty(true);
+  statusText.textContent = count ? `Undid the last action · ${count} cell${count === 1 ? "" : "s"} restored.` : "Undid the last change.";
+}
+
+function redoLastChange() {
+  if (!state.redoStack.length) {
+    statusText.textContent = "Nothing to redo yet.";
+    return;
+  }
+  const action = state.redoStack.pop();
+  const inverse = inverseHistoryAction(action);
+  const count = applyHistoryAction(action);
+  pushUndoAction(inverse, false);
+  setDirty(true);
+  statusText.textContent = count ? `Redid the last action · ${count} cell${count === 1 ? "" : "s"} restored.` : "Redid the last change.";
+}
+
+function showSaveReminder() {
+  const reminder = $("saveReminder");
+  if (!reminder) return;
+
+  try {
+    if (sessionStorage.getItem(REMINDER_DISMISSED_KEY) === "1") {
+      reminder.hidden = true;
+      return;
+    }
+  } catch (error) {}
+
+  reminder.hidden = false;
+}
+
+function dismissSaveReminder() {
+  const reminder = $("saveReminder");
+  if (reminder) reminder.hidden = true;
+  try {
+    sessionStorage.setItem(REMINDER_DISMISSED_KEY, "1");
+  } catch (error) {}
+}
+
+function updateGuideProgress() {
+  const wrap = $("guideProgressWrap");
+  if (!wrap) return;
+  const assignments = state.guideAssignments;
+  const total = assignments.reduce((count, item) => count + (item ? 1 : 0), 0);
+  if (!total) {
+    wrap.hidden = true;
+    return;
+  }
+  let complete = 0;
+  for (let i = 0; i < assignments.length; i++) {
+    if (assignments[i] && guideIsComplete(i)) complete += 1;
+  }
+  const percent = Math.round((complete / total) * 1000) / 10;
+  wrap.hidden = false;
+  $("guideProgressText").textContent = `${complete.toLocaleString()} / ${total.toLocaleString()} · ${percent}%`;
+  $("guideProgressBar").style.width = `${percent}%`;
+}
+
+function scheduleGuideProgressUpdate() {
+  if (state.guideProgressFrame) return;
+  state.guideProgressFrame = requestAnimationFrame(() => {
+    state.guideProgressFrame = 0;
+    updateGuideProgress();
+  });
+}
+
+function updateImageStats() {
+  const artPixels = state.cols * state.rows;
+  $("pixelArtDimensionsInfo").textContent = `${state.cols} × ${state.rows}`;
+  $("pixelArtPixelsInfo").textContent = `${artPixels.toLocaleString()} pixels`;
+
+  if (state.imageWidth && state.imageHeight) {
+    const originalPixels = state.imageWidth * state.imageHeight;
+    $("originalDimensionsInfo").textContent = `${state.imageWidth} × ${state.imageHeight}`;
+    $("originalPixelsInfo").textContent = `${originalPixels.toLocaleString()} pixels`;
+    const reduction = Math.max(0, (1 - artPixels / originalPixels) * 100);
+    $("samplingReductionInfo").textContent = `${reduction.toFixed(2)}% fewer pixels`;
+  } else {
+    $("originalDimensionsInfo").textContent = "—";
+    $("originalPixelsInfo").textContent = "No reference image";
+    $("samplingReductionInfo").textContent = "—";
+  }
+}
+
+function invalidateReferenceSampleCache() {
+  state.referenceSampleCache = null;
+}
+
+function getCachedReferenceSampleData() {
+  if (!state.imageWidth || !state.imageHeight || !referenceImage.src) return null;
+  const key = `${state.cols}x${state.rows}:${state.imageWidth}x${state.imageHeight}:${referenceImage.src.length}`;
+  if (state.referenceSampleCache?.key === key) return state.referenceSampleCache.data;
+  const data = getReferenceSampleData();
+  state.referenceSampleCache = { key, data };
+  return data;
+}
+
+function getReferenceHexAt(index) {
+  const data = getCachedReferenceSampleData();
+  if (!data) return null;
+  const i = index * 4;
+  if (data[i + 3] < 128) return null;
+  return rgbToHex(data[i], data[i + 1], data[i + 2]);
+}
+
+function updatePixelInspector(cell) {
+  if (!cell) {
+    cursorInfo.textContent = "Pixel: —";
+    return;
+  }
+  const painted = state.pixels[cell.index];
+  const hex = painted || getReferenceHexAt(cell.index);
+  if (!hex) {
+    cursorInfo.textContent = `Pixel (${cell.x}, ${cell.y}) · Blank`;
+    return;
+  }
+  const { r, g, b } = hexToRgb(hex);
+  const gray = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  const source = painted ? "" : "Ref ";
+  const displayed = painted ? displayColorForPixel(hex) : hex;
+  const quantized = painted && displayed && displayed.toLowerCase() !== hex.toLowerCase() ? ` · Display ${displayed.toUpperCase()}` : "";
+  cursorInfo.textContent = `Pixel (${cell.x}, ${cell.y}) · ${source}${hex.toUpperCase()} · RGB ${r}, ${g}, ${b} · Gray ${gray}${quantized}`;
+}
+
+function collectQuantizationPalette(maxColors) {
+  const counts = new Map();
+  for (const hex of state.pixels) {
+    if (!hex) continue;
+    const { r, g, b } = hexToRgb(hex);
+    const step = 24;
+    const qr = clamp(Math.round(r / step) * step, 0, 255);
+    const qg = clamp(Math.round(g / step) * step, 0, 255);
+    const qb = clamp(Math.round(b / step) * step, 0, 255);
+    const key = `${qr},${qg},${qb}`;
+    const item = counts.get(key) || { count: 0, r: 0, g: 0, b: 0 };
+    item.count += 1; item.r += r; item.g += g; item.b += b;
+    counts.set(key, item);
+  }
+  const candidates = [...counts.values()].sort((a,b)=>b.count-a.count).map((item)=>({
+    r: Math.round(item.r/item.count), g: Math.round(item.g/item.count), b: Math.round(item.b/item.count), count:item.count,
+  }));
+  if (!candidates.length) return [];
+  const palette=[];
+  for (const candidate of candidates) {
+    if (palette.length >= maxColors) break;
+    if (!palette.length || palette.every((p)=>colorDistance(candidate,p) >= 18)) palette.push(candidate);
+  }
+  for (const candidate of candidates) {
+    if (palette.length >= maxColors) break;
+    if (!palette.includes(candidate)) palette.push(candidate);
+  }
+  return palette.map((p)=>({ ...p, hex: rgbToHex(p.r,p.g,p.b) }));
+}
+
+function getQuantizationPalette() {
+  const maxColors = Number(state.colorResolution);
+  if (!Number.isFinite(maxColors)) return null;
+  const key = `${maxColors}:${state.quantizationPixelsVersion}`;
+  if (state.quantizationPaletteCache?.key === key) return state.quantizationPaletteCache.palette;
+  const palette = collectQuantizationPalette(maxColors);
+  state.quantizationPaletteCache = { key, palette };
+  return palette;
+}
+
+function displayColorForPixel(hex) {
+  if (!hex || state.colorResolution === "full") return hex;
+  const palette = getQuantizationPalette();
+  if (!palette?.length) return hex;
+  const rgb = hexToRgb(hex);
+  const nearest = nearestPaletteColorIndex(rgb, palette);
+  return palette[nearest]?.hex || hex;
+}
+
+function startOriginalCompare() {
+  if (state.compareActive || !referenceImage.src) return;
+  state.compareActive = true;
+  $("pixelStage").classList.add("compare-original");
+  statusText.textContent = "Original reference preview · release Space to return to pixel art.";
+}
+
+function stopOriginalCompare() {
+  if (!state.compareActive) return;
+  state.compareActive = false;
+  $("pixelStage").classList.remove("compare-original");
+  statusText.textContent = "Pixel art view restored.";
+}
+
+const DEFAULT_FLOATING_PALETTE = ["#000000", "#ffffff", "#ef4444", "#22c55e", "#3b82f6", "#eab308", "#a855f7", "#f97316"];
+let floatingPaletteColors = [...DEFAULT_FLOATING_PALETTE];
+
+function shufflePalette(values) {
+  const copy = [...values];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function renderFloatingPalette(colors, sourceLabel = "Quick Palette") {
+  const container = $("floatingPaletteColors");
+  const label = $("floatingPaletteLabel");
+  if (!container || !label) return;
+
+  const normalized = colors
+    .map((item) => typeof item === "string" ? item : item?.hex)
+    .filter((hex) => /^#[0-9a-f]{6}$/i.test(hex || ""))
+    .slice(0, 8);
+
+  floatingPaletteColors = normalized.length ? normalized : [...DEFAULT_FLOATING_PALETTE];
+  label.textContent = sourceLabel;
+  container.innerHTML = "";
+
+  floatingPaletteColors.forEach((hex, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "floating-palette-swatch";
+    button.style.setProperty("--swatch", hex);
+    button.dataset.color = hex;
+    button.title = `F${index + 1} · ${hex.toUpperCase()}`;
+    button.setAttribute("aria-label", `Palette color ${index + 1}: ${hex.toUpperCase()}`);
+    button.innerHTML = `<kbd>F${index + 1}</kbd>`;
+    button.addEventListener("click", () => {
+      state.color = hex;
+      updateColorReadout();
+      statusText.textContent = `Palette color selected: ${hex.toUpperCase()}`;
+    });
+    container.appendChild(button);
+  });
+  syncFloatingPaletteSelection();
+}
+
+function syncFloatingPaletteSelection() {
+  document.querySelectorAll(".floating-palette-swatch").forEach((button) => {
+    button.classList.toggle("active", button.dataset.color?.toLowerCase() === state.color.toLowerCase());
+  });
+}
+
+function refreshFloatingPaletteFromImage() {
+  if (state.imagePalette.length) {
+    renderFloatingPalette(shufflePalette(state.imagePalette.map((color) => color.hex)), "Image Palette");
+  } else {
+    renderFloatingPalette(DEFAULT_FLOATING_PALETTE, "Quick Palette");
+  }
 }
 
 function updateColorReadout() {
   const { r, g, b } = hexToRgb(state.color);
-  $("hexValue").textContent = state.color.toUpperCase();
+  const hex = state.color.toUpperCase();
+  $("hexValue").textContent = hex;
   $("rgbValue").textContent = `${r}, ${g}, ${b}`;
   colorPicker.value = state.color;
+  if (floatingPalettePicker) floatingPalettePicker.value = state.color;
+  syncFloatingPaletteSelection();
+}
+
+function updateBrushUi() {
+  const label = $("brushSizeValue");
+  if (label) label.textContent = state.brushSize === 0 ? "1 px" : `R${state.brushSize}`;
+  const decreaseBtn = $("brushDecreaseBtn");
+  const increaseBtn = $("brushIncreaseBtn");
+  if (decreaseBtn) decreaseBtn.disabled = state.brushSize <= MIN_BRUSH_SIZE;
+  if (increaseBtn) increaseBtn.disabled = state.brushSize >= MAX_BRUSH_SIZE;
+}
+
+function setBrushSize(nextSize, announce = true) {
+  const numeric = Number(nextSize);
+  const size = clamp(Math.round(Number.isFinite(numeric) ? numeric : 0), MIN_BRUSH_SIZE, MAX_BRUSH_SIZE);
+  if (size === state.brushSize) return;
+  state.brushSize = size;
+  updateBrushUi();
+  if (announce) {
+    statusText.textContent = state.brushSize === 0 ? "Brush set to a single pixel." : `Circular brush radius set to ${state.brushSize}.`;
+  }
+}
+
+function setTool(tool, announce = true) {
+  const allowed = new Set(["pencil", "eraser", "picker", "bucket"]);
+  if (!allowed.has(tool)) return;
+  state.tool = tool;
+  updateToolSelection();
+  if (announce) {
+    const labels = {
+      pencil: "Pencil",
+      eraser: "Eraser",
+      picker: "Pick",
+      bucket: "Fill",
+    };
+    statusText.textContent = `${labels[tool]} tool selected.`;
+  }
+}
+
+function cellsForBrush(centerX, centerY) {
+  const radius = clamp(Math.round(state.brushSize || 0), MIN_BRUSH_SIZE, MAX_BRUSH_SIZE);
+  if (radius === 0) {
+    return [{ x: centerX, y: centerY, index: centerY * state.cols + centerX }];
+  }
+
+  const cells = [];
+  const radiusSquared = radius * radius;
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      if (dx * dx + dy * dy > radiusSquared) continue;
+      const x = centerX + dx;
+      const y = centerY + dy;
+      if (x < 0 || x >= state.cols || y < 0 || y >= state.rows) continue;
+      cells.push({ x, y, index: y * state.cols + x });
+    }
+  }
+  return cells;
+}
+
+function applyBrushAt(cell, color) {
+  if (!cell) return;
+  for (const target of cellsForBrush(cell.x, cell.y)) {
+    setPixel(target.index, color);
+  }
+}
+
+function floodFillAt(cell, replacementColor) {
+  if (!cell) return 0;
+  const targetColor = state.pixels[cell.index] ?? null;
+  if (targetColor === replacementColor) return 0;
+
+  const queue = [cell.index];
+  const visited = new Uint8Array(state.pixels.length);
+  const changes = new Map();
+
+  while (queue.length) {
+    const index = queue.pop();
+    if (index < 0 || index >= state.pixels.length || visited[index]) continue;
+    visited[index] = 1;
+    if ((state.pixels[index] ?? null) !== targetColor) continue;
+
+    changes.set(index, state.pixels[index] ?? null);
+    state.pixels[index] = replacementColor;
+    if (state.colorResolution === "full") updatePreviewPixel(index);
+
+    const x = index % state.cols;
+    const y = Math.floor(index / state.cols);
+    if (x > 0) queue.push(index - 1);
+    if (x < state.cols - 1) queue.push(index + 1);
+    if (y > 0) queue.push(index - state.cols);
+    if (y < state.rows - 1) queue.push(index + state.cols);
+  }
+
+  if (!changes.size) return 0;
+
+  pushUndoAction({
+    type: "cells",
+    changes: [...changes.entries()].map(([index, previousColor]) => ({ index, previousColor })),
+  });
+  state.quantizationPixelsVersion += 1;
+  state.quantizationPaletteCache = null;
+  renderEditor();
+  if (state.colorResolution !== "full") updatePreviews();
+  scheduleGuideProgressUpdate();
+  setDirty(true);
+  return changes.size;
 }
 
 function updateMatrixInfo() {
@@ -448,7 +968,10 @@ function configureEditorCanvas() {
   state.renderCellPx = chooseEditorRenderCellSize();
   grid.width = state.cols * state.renderCellPx;
   grid.height = state.rows * state.renderCellPx;
+  gridOverlay.width = grid.width;
+  gridOverlay.height = grid.height;
   gridCtx.imageSmoothingEnabled = false;
+  gridOverlayCtx.imageSmoothingEnabled = false;
 }
 
 function createGrid(preserve = false) {
@@ -495,9 +1018,15 @@ function createGrid(preserve = false) {
     renderGuideLegend([]);
   }
 
+  invalidateReferenceSampleCache();
+  state.quantizationPixelsVersion += 1;
+  state.quantizationPaletteCache = null;
   updateMatrixInfo();
+  updateImageStats();
   updatePreviews();
   renderEditor();
+  updateUndoButtonState();
+  setDirty(true);
   statusText.textContent = `Created a ${state.cols} × ${state.rows} pixel matrix.`;
 }
 
@@ -537,50 +1066,43 @@ function drawGuideNumber(index, rect) {
   gridCtx.restore();
 }
 
-function drawCell(index, includeGrid = true) {
+function drawCell(index) {
   const rect = cellRect(index);
   gridCtx.clearRect(rect.x, rect.y, rect.w, rect.h);
 
-  const color = state.pixels[index];
+  const color = displayColorForPixel(state.pixels[index]);
   if (color) {
     gridCtx.fillStyle = color;
     gridCtx.fillRect(rect.x, rect.y, rect.w, rect.h);
   }
 
   drawGuideNumber(index, rect);
-
-  if (includeGrid && $("showGrid").checked) {
-    gridCtx.save();
-    gridCtx.strokeStyle = "rgba(15, 23, 42, .22)";
-    gridCtx.lineWidth = 1;
-    gridCtx.strokeRect(rect.x + 0.5, rect.y + 0.5, Math.max(0, rect.w - 1), Math.max(0, rect.h - 1));
-    gridCtx.restore();
-  }
 }
 
 function renderGridLines() {
+  gridOverlayCtx.clearRect(0, 0, gridOverlay.width, gridOverlay.height);
   if (!$("showGrid").checked) return;
 
   const size = state.renderCellPx;
-  gridCtx.save();
-  gridCtx.beginPath();
-  gridCtx.strokeStyle = "rgba(15, 23, 42, .22)";
-  gridCtx.lineWidth = 1;
+  gridOverlayCtx.save();
+  gridOverlayCtx.beginPath();
+  gridOverlayCtx.strokeStyle = "rgba(15, 23, 42, .28)";
+  gridOverlayCtx.lineWidth = 1;
 
   for (let x = 0; x <= state.cols; x++) {
     const px = x * size + 0.5;
-    gridCtx.moveTo(px, 0);
-    gridCtx.lineTo(px, grid.height);
+    gridOverlayCtx.moveTo(px, 0);
+    gridOverlayCtx.lineTo(px, gridOverlay.height);
   }
 
   for (let y = 0; y <= state.rows; y++) {
     const py = y * size + 0.5;
-    gridCtx.moveTo(0, py);
-    gridCtx.lineTo(grid.width, py);
+    gridOverlayCtx.moveTo(0, py);
+    gridOverlayCtx.lineTo(gridOverlay.width, py);
   }
 
-  gridCtx.stroke();
-  gridCtx.restore();
+  gridOverlayCtx.stroke();
+  gridOverlayCtx.restore();
 }
 
 function renderEditor() {
@@ -588,7 +1110,7 @@ function renderEditor() {
 
   const size = state.renderCellPx;
   for (let index = 0; index < state.pixels.length; index++) {
-    const color = state.pixels[index];
+    const color = displayColorForPixel(state.pixels[index]);
     if (color) {
       const x = (index % state.cols) * size;
       const y = Math.floor(index / state.cols) * size;
@@ -611,20 +1133,52 @@ function setPixel(index, color) {
   if (index < 0 || index >= state.pixels.length) return;
   if (state.pixels[index] === color) return;
 
+  // During one pointer stroke, remember the color that each cell had before
+  // the stroke touched it. Undo then restores every cell from that stroke
+  // together, even if the pointer crossed the same cell more than once.
+  if (state.drawing && state.currentStrokeChanges instanceof Map && !state.currentStrokeChanges.has(index)) {
+    state.currentStrokeChanges.set(index, state.pixels[index]);
+  }
+
   state.pixels[index] = color;
-  drawCell(index, true);
-  updatePreviewPixel(index);
+  state.quantizationPixelsVersion += 1;
+  state.quantizationPaletteCache = null;
+  if (state.colorResolution === "full") {
+    drawCell(index);
+    updatePreviewPixel(index);
+  } else if (state.drawing) {
+    // Keep high-resolution drawing responsive while quantization is enabled.
+    // During the stroke show the raw edited cell; recompute the reduced palette
+    // once on pointer release instead of rebuilding all pixels on every move.
+    const rect = cellRect(index);
+    gridCtx.clearRect(rect.x, rect.y, rect.w, rect.h);
+    if (color) {
+      gridCtx.fillStyle = color;
+      gridCtx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    }
+    drawGuideNumber(index, rect);
+  } else {
+    renderEditor();
+    updatePreviews();
+  }
+  scheduleGuideProgressUpdate();
+  setDirty(true);
 }
 
-function actOnIndex(index) {
-  if (index < 0 || index >= state.pixels.length) return;
+function actOnCell(cell) {
+  if (!cell || cell.index < 0 || cell.index >= state.pixels.length) return;
 
   if (state.tool === "pencil") {
-    setPixel(index, state.color);
+    applyBrushAt(cell, state.color);
   } else if (state.tool === "eraser") {
-    setPixel(index, null);
+    applyBrushAt(cell, null);
+  } else if (state.tool === "bucket") {
+    const changed = floodFillAt(cell, state.color);
+    if (changed) {
+      statusText.textContent = `Fill bucket applied · ${changed} cell${changed === 1 ? "" : "s"} updated.`;
+    }
   } else if (state.tool === "picker") {
-    const color = state.pixels[index];
+    const color = state.pixels[cell.index];
     if (color) {
       state.color = color;
       updateColorReadout();
@@ -644,8 +1198,39 @@ function pointerToCell(event) {
   return { x, y, index: y * state.cols + x };
 }
 
+function endHandPan(event = null) {
+  if (!state.handPanning) return;
+
+  const activePointerId = state.handPanning.pointerId;
+  if (event?.pointerId !== undefined && event.pointerId !== activePointerId) return;
+
+  state.handPanning = null;
+  const viewport = $("canvasViewport");
+  viewport.classList.remove("hand-pan-active");
+  cursorInfo.textContent = "Pixel: —";
+
+  try { grid.releasePointerCapture?.(activePointerId); } catch (error) {}
+}
+
 grid.addEventListener("pointerdown", (event) => {
-  $("canvasViewport").focus({ preventScroll: true });
+  const viewport = $("canvasViewport");
+  viewport.focus({ preventScroll: true });
+
+  if (event.button === 2) {
+    event.preventDefault();
+    state.handPanning = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollLeft: viewport.scrollLeft,
+      startScrollTop: viewport.scrollTop,
+    };
+    viewport.classList.add("hand-pan-active");
+    grid.setPointerCapture?.(event.pointerId);
+    statusText.textContent = "Hand pan active · drag with right click to move the canvas.";
+    return;
+  }
+
   const cell = pointerToCell(event);
   if (!cell) return;
 
@@ -653,59 +1238,139 @@ grid.addEventListener("pointerdown", (event) => {
   state.lastPaintedIndex = -1;
 
   if (state.tool === "picker") {
-    actOnIndex(cell.index);
+    actOnCell(cell);
     return;
   }
 
+  if (state.tool === "bucket") {
+    actOnCell(cell);
+    return;
+  }
+
+  // One press/drag/release is one undoable painting action.
+  state.currentStrokeChanges = new Map();
   state.drawing = true;
   grid.setPointerCapture?.(event.pointerId);
   state.lastPaintedIndex = cell.index;
-  actOnIndex(cell.index);
+  actOnCell(cell);
 });
 
 grid.addEventListener("pointermove", (event) => {
+  if (state.handPanning && event.pointerId === state.handPanning.pointerId) {
+    // If the browser reports that the right button is no longer held, stop
+    // immediately. This covers releases that happen outside the canvas.
+    if ((event.buttons & 2) === 0) {
+      endHandPan(event);
+      return;
+    }
+
+    event.preventDefault();
+    const viewport = $("canvasViewport");
+    viewport.scrollLeft = state.handPanning.startScrollLeft - (event.clientX - state.handPanning.startX);
+    viewport.scrollTop = state.handPanning.startScrollTop - (event.clientY - state.handPanning.startY);
+    cursorInfo.textContent = "Hand pan";
+    return;
+  }
+
   const cell = pointerToCell(event);
   if (!cell) {
     cursorInfo.textContent = "Pixel: —";
     return;
   }
 
-  cursorInfo.textContent = `Pixel: (${cell.x}, ${cell.y})`;
+  updatePixelInspector(cell);
 
-  if (state.drawing && state.tool !== "picker" && cell.index !== state.lastPaintedIndex) {
+  if (state.drawing && state.tool !== "picker" && state.tool !== "bucket" && cell.index !== state.lastPaintedIndex) {
     state.lastPaintedIndex = cell.index;
-    actOnIndex(cell.index);
+    actOnCell(cell);
   }
 });
 
 grid.addEventListener("pointerleave", () => {
   cursorInfo.textContent = "Pixel: —";
 });
+grid.addEventListener("pointercancel", (event) => {
+  state.drawing = false;
+  state.currentStrokeChanges = null;
+  endHandPan(event);
+});
 
-window.addEventListener("pointerup", () => {
+$("canvasViewport").addEventListener("contextmenu", (event) => {
+  event.preventDefault();
+});
+
+
+window.addEventListener("pointerup", (event) => {
+  endHandPan(event);
+
+  if (state.drawing && state.currentStrokeChanges instanceof Map && state.currentStrokeChanges.size) {
+    const changes = [...state.currentStrokeChanges.entries()].map(([index, previousColor]) => ({
+      index,
+      previousColor,
+    }));
+    pushUndoAction({ type: "cells", changes });
+    if (state.colorResolution !== "full") {
+      state.drawing = false;
+      renderEditor();
+      updatePreviews();
+    }
+  }
+
   state.drawing = false;
   state.lastPaintedIndex = -1;
+  state.currentStrokeChanges = null;
+  updateUndoButtonState();
 });
+
+// Fallbacks for browsers/platforms that can lose pointerup during native
+// right-click handling or when the pointer leaves the window.
+window.addEventListener("mouseup", (event) => {
+  if (event.button === 2) endHandPan();
+});
+window.addEventListener("blur", () => endHandPan());
 
 document.querySelectorAll(".tool").forEach((button) => {
   button.addEventListener("click", () => {
-    document.querySelectorAll(".tool").forEach((btn) => btn.classList.remove("active"));
-    button.classList.add("active");
-    state.tool = button.dataset.tool;
-    statusText.textContent = `${button.textContent.trim()} tool selected.`;
+    setTool(button.dataset.tool);
   });
 });
+
+$("brushDecreaseBtn").addEventListener("click", () => setBrushSize(state.brushSize - 1));
+$("brushIncreaseBtn").addEventListener("click", () => setBrushSize(state.brushSize + 1));
 
 colorPicker.addEventListener("input", (event) => {
   state.color = event.target.value;
   updateColorReadout();
 });
 
+
+if (floatingPalettePicker) {
+  floatingPalettePicker.addEventListener("input", (event) => {
+    state.color = event.target.value;
+    updateColorReadout();
+    statusText.textContent = `Palette picker selected: ${state.color.toUpperCase()}`;
+  });
+}
+
 document.querySelectorAll(".swatch").forEach((button) => {
   button.addEventListener("click", () => {
     state.color = button.dataset.color;
     updateColorReadout();
   });
+});
+
+["studentNameInput", "studentSectionInput", "activityNameInput"].forEach((id) => {
+  $(id)?.addEventListener("input", () => setDirty(true));
+});
+
+$("colorResolutionSelect").addEventListener("change", (event) => {
+  state.colorResolution = event.target.value;
+  state.quantizationPaletteCache = null;
+  renderEditor();
+  updatePreviews();
+  setDirty(true);
+  const label = state.colorResolution === "full" ? "Full RGB" : `${state.colorResolution} colors`;
+  statusText.textContent = `Color resolution preview: ${label}.`;
 });
 
 function centerCanvasView(showMessage = false) {
@@ -734,6 +1399,19 @@ document.addEventListener("keydown", (event) => {
   if (isTypingTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
 
   const key = event.key.toLowerCase();
+
+  if (event.key === " " && referenceImage.src) {
+    event.preventDefault();
+    startOriginalCompare();
+    return;
+  }
+
+  if (event.key === "?" || (event.key === "/" && event.shiftKey)) {
+    event.preventDefault();
+    toggleShortcutHelp();
+    return;
+  }
+
   const movement = {
     w: [0, -1],
     a: [-1, 0],
@@ -744,6 +1422,30 @@ document.addEventListener("keydown", (event) => {
   if (key === "r") {
     event.preventDefault();
     centerCanvasView(true);
+    return;
+  }
+
+  const toolShortcuts = {
+    p: "pencil",
+    e: "eraser",
+    i: "picker",
+    b: "bucket",
+  };
+  if (toolShortcuts[key]) {
+    event.preventDefault();
+    setTool(toolShortcuts[key]);
+    return;
+  }
+
+  if (key === "[") {
+    event.preventDefault();
+    setBrushSize(state.brushSize - 1);
+    return;
+  }
+
+  if (key === "]") {
+    event.preventDefault();
+    setBrushSize(state.brushSize + 1);
     return;
   }
 
@@ -765,13 +1467,19 @@ $("imageUpload").addEventListener("change", (event) => {
     referenceImage.onload = () => {
       state.imageWidth = referenceImage.naturalWidth;
       state.imageHeight = referenceImage.naturalHeight;
+      invalidateReferenceSampleCache();
       referenceImage.style.display = $("showReference").checked ? "block" : "none";
       updateImagePalette();
       state.guideAssignments = [];
       state.guideEnabled = false;
       renderGuideLegend([]);
       applyAutoPreset(state.presetLongSide, true);
+      state.undoStack = [];
+      state.redoStack = [];
+      updateUndoButtonState();
       const auto = calculateAutoGrid(state.presetLongSide);
+      updateImageStats();
+      setDirty(true);
       statusText.textContent = `${auto.orientation} image detected · grid set to ${auto.cols} × ${auto.rows}.`;
       requestAnimationFrame(() => centerCanvasView(false));
       $("canvasViewport").focus({ preventScroll: true });
@@ -785,22 +1493,29 @@ $("opacitySlider").addEventListener("input", (event) => {
   const value = Number(event.target.value);
   $("opacityValue").textContent = `${value}%`;
   referenceImage.style.opacity = value / 100;
+  setDirty(true);
 });
 
 $("showReference").addEventListener("change", (event) => {
   referenceImage.style.display = event.target.checked && referenceImage.src ? "block" : "none";
+  setDirty(true);
 });
 
-$("showGrid").addEventListener("change", renderEditor);
+$("showGrid").addEventListener("change", () => {
+  renderGridLines();
+  setDirty(true);
+});
 
 $("simplePresetBtn").addEventListener("click", () => {
   if (state.pixels.some(Boolean) && !confirm("Switch to Simple mode and clear the current pixel art?")) return;
+  if (state.pixels.some(Boolean)) pushUndoSnapshot();
   applyAutoPreset(30, true);
   statusText.textContent = `Simple mode · ${state.cols} × ${state.rows} pixels.`;
 });
 
 $("largePresetBtn").addEventListener("click", () => {
   if (state.pixels.some(Boolean) && !confirm("Switch to Large mode and clear the current pixel art?")) return;
+  if (state.pixels.some(Boolean)) pushUndoSnapshot();
   applyAutoPreset(60, true);
   statusText.textContent = `Large mode · ${state.cols} × ${state.rows} pixels.`;
 });
@@ -813,19 +1528,120 @@ $("applyGridBtn").addEventListener("click", () => {
   const hasDrawing = state.pixels.some(Boolean);
   if (hasDrawing) {
     const preserve = confirm("Keep pixels that still fit inside the new matrix?");
+    pushUndoSnapshot();
     createGrid(preserve);
   } else {
     createGrid(false);
   }
 });
 
-$("resetBtn").addEventListener("click", () => {
-  if (!state.pixels.some(Boolean) || confirm("Clear every painted pixel?")) {
-    state.pixels.fill(null);
-    renderEditor();
-    updatePreviews();
-    statusText.textContent = "Canvas cleared.";
+$("resetBtn").addEventListener("click", async () => {
+  const hasSessionContent = Boolean(
+    state.pixels.some(Boolean) ||
+    referenceImage.src ||
+    state.guideAssignments.length ||
+    $("studentNameInput").value.trim() ||
+    $("studentSectionInput").value.trim() ||
+    $("activityNameInput").value.trim() !== "Pixel Art"
+  );
+
+  if (hasSessionContent && !confirm(
+    "Reset the entire workspace and start fresh? This clears the current reference image, pixel art, guides, submission details, and recovery copy. Your manually saved project is not deleted."
+  )) return;
+
+  // Reset should behave like a fresh page load, not like a canvas-only clear.
+  endHandPan();
+  stopOriginalCompare();
+  if (state.guideProgressFrame) {
+    cancelAnimationFrame(state.guideProgressFrame);
+    state.guideProgressFrame = 0;
   }
+
+  state.cols = 30;
+  state.rows = 30;
+  state.imageWidth = 0;
+  state.imageHeight = 0;
+  state.presetLongSide = 30;
+  state.pixels = new Array(30 * 30).fill(null);
+  state.tool = "pencil";
+  state.color = "#111827";
+  state.drawing = false;
+  state.zoom = 1;
+  state.imagePalette = [];
+  state.guideAssignments = [];
+  state.guideLegend = [];
+  state.guideEnabled = false;
+  state.lastPaintedIndex = -1;
+  state.adminUnlocked = false;
+  state.undoStack = [];
+  state.redoStack = [];
+  state.currentStrokeChanges = null;
+  state.brushSize = 0;
+  state.colorResolution = "full";
+  state.compareActive = false;
+  state.referenceSampleCache = null;
+  state.quantizationPixelsVersion += 1;
+  state.quantizationPaletteCache = null;
+
+  // Remove all reference-image state, including the file input itself.
+  referenceImage.onload = null;
+  referenceImage.removeAttribute("src");
+  referenceImage.style.display = "none";
+  referenceImage.style.opacity = "0.45";
+  $("imageUpload").value = "";
+
+  // Restore the same control values shown on first load.
+  $("gridCols").value = 30;
+  $("gridRows").value = 30;
+  $("simplePresetBtn").classList.add("active");
+  $("largePresetBtn").classList.remove("active");
+  $("imageInfo").textContent = "No image yet · defaults to 30 × 30";
+  $("opacitySlider").value = 45;
+  $("opacityValue").textContent = "45%";
+  $("showReference").checked = true;
+  $("showGrid").checked = true;
+  $("studentNameInput").value = "";
+  $("studentSectionInput").value = "";
+  $("activityNameInput").value = "Pixel Art";
+  $("colorResolutionSelect").value = "full";
+  $("pixelStage").style.aspectRatio = "1 / 1";
+
+  renderImagePalette([]);
+  renderFloatingPalette(DEFAULT_FLOATING_PALETTE, "Quick Palette");
+  renderGuideLegend([]);
+  updateGuideButtonState();
+  updateGuideProgress();
+  updateColorReadout();
+  updateToolSelection();
+  updateBrushUi();
+  updateUndoButtonState();
+  updateMatrixInfo();
+  updateImageStats();
+  syncAdminUi();
+
+  configureEditorCanvas();
+  renderEditor();
+  updatePreviews();
+  applyZoom();
+
+  // Close transient UI just as a newly loaded editor starts closed.
+  closeDrawers();
+  toggleShortcutHelp(false);
+  $("recoveryModal").hidden = true;
+  $("exportValidationModal").hidden = true;
+  adminModal.hidden = true;
+  window.__csecRecoveryProject = null;
+
+  // A reset intentionally discards the unsaved recovery copy, but it leaves
+  // the explicit Save/Continue project untouched so students cannot erase a
+  // manual save by clicking Reset.
+  await deleteProjectByKey(PROJECT_RECOVERY_KEY).catch(() => {});
+
+  $("autosaveStatus").textContent = "Recovery autosave ready";
+  cursorInfo.textContent = "Pixel: —";
+  statusText.textContent = "Upload a reference image or start drawing.";
+  setDirty(false);
+  requestAnimationFrame(() => centerCanvasView(false));
 });
 
 function splitRgbChannels(hex) {
@@ -847,6 +1663,7 @@ function addRgbChannels(red, green, blue) {
 
 function representationColor(hex, mode) {
   if (!hex) return null;
+  hex = displayColorForPixel(hex);
   const { r, g, b } = hexToRgb(hex);
   const channels = splitRgbChannels(hex);
 
@@ -896,6 +1713,10 @@ function updateSinglePreview(canvas, mode, index, scale = 5) {
 }
 
 function updatePreviewPixel(index) {
+  if (state.colorResolution !== "full") {
+    updatePreviews();
+    return;
+  }
   updateSinglePreview($("previewColor"), "color", index);
   updateSinglePreview($("previewMono"), "mono", index);
   updateSinglePreview($("previewRed"), "red", index);
@@ -916,17 +1737,34 @@ function updatePreviews() {
   drawRepresentation($("previewBlue"), "blue");
 }
 
+function sanitizeFilePart(value) {
+  return String(value || "")
+    .trim()
+    .replace(/[^a-z0-9._-]+/gi, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 60);
+}
+
+function submissionPrefix() {
+  const student = sanitizeFilePart($("studentNameInput")?.value);
+  const section = sanitizeFilePart($("studentSectionInput")?.value);
+  const activity = sanitizeFilePart($("activityNameInput")?.value);
+  if (!student && !section) return "CSEC303_PixelArt";
+  return [student, section, activity].filter(Boolean).join("_");
+}
+
 function exportImage(mode) {
   const canvas = document.createElement("canvas");
   const scale = Math.max(1, Math.floor(1024 / Math.max(state.cols, state.rows)));
   drawRepresentation(canvas, mode, scale);
 
+  const prefix = submissionPrefix();
   const names = {
-    color: "pixelart_rgb.png",
-    mono: "pixelart_monochrome.png",
-    red: "pixelart_red_channel.png",
-    green: "pixelart_green_channel.png",
-    blue: "pixelart_blue_channel.png",
+    color: `${prefix}_RGB.png`,
+    mono: `${prefix}_Monochrome.png`,
+    red: `${prefix}_Red_Channel.png`,
+    green: `${prefix}_Green_Channel.png`,
+    blue: `${prefix}_Blue_Channel.png`,
   };
 
   canvas.toBlob((blob) => {
@@ -945,13 +1783,42 @@ document.querySelectorAll("[data-export]").forEach((button) => {
   button.addEventListener("click", () => exportImage(button.dataset.export));
 });
 
-$("downloadAllBtn").addEventListener("click", () => {
+function performDownloadAll() {
   const modes = ["color", "mono", "red", "green", "blue"];
-  modes.forEach((mode, index) => {
-    setTimeout(() => exportImage(mode), index * 220);
-  });
+  modes.forEach((mode, index) => setTimeout(() => exportImage(mode), index * 220));
   statusText.textContent = "Downloading all five image representations.";
-});
+}
+
+function exportValidationWarnings() {
+  const warnings = [];
+  const blank = state.pixels.reduce((count, pixel) => count + (!pixel ? 1 : 0), 0);
+  if (blank) warnings.push(`${blank.toLocaleString()} of ${state.pixels.length.toLocaleString()} cells are still blank.`);
+  if (state.guideAssignments.some(Boolean)) {
+    const total = state.guideAssignments.reduce((n,a)=>n+(a?1:0),0);
+    let complete=0;
+    for (let i=0;i<state.guideAssignments.length;i++) if (state.guideAssignments[i] && guideIsComplete(i)) complete++;
+    if (complete < total) warnings.push(`Color-by-Number is ${Math.round(complete/total*1000)/10}% complete (${complete.toLocaleString()} / ${total.toLocaleString()}).`);
+  }
+  if (!$("studentNameInput").value.trim()) warnings.push("Student name is blank, so the exported filenames will not identify the student.");
+  return warnings;
+}
+
+function openExportValidation() {
+  const warnings = exportValidationWarnings();
+  if (!warnings.length) {
+    performDownloadAll();
+    return;
+  }
+  $("exportValidationMessages").innerHTML = warnings.map((message)=>`<div class="validation-message">${message}</div>`).join("");
+  $("exportValidationModal").hidden = false;
+}
+
+function closeExportValidation() { $("exportValidationModal").hidden = true; }
+
+$("downloadAllBtn").addEventListener("click", openExportValidation);
+$("continueEditingBtn").addEventListener("click", closeExportValidation);
+$("closeExportValidationBtn").addEventListener("click", closeExportValidation);
+$("exportAnywayBtn").addEventListener("click", () => { closeExportValidation(); performDownloadAll(); });
 
 $("generateGuideBtn").addEventListener("click", generateColorByNumberGuide);
 
@@ -960,6 +1827,8 @@ $("toggleGuideBtn").addEventListener("click", () => {
   state.guideEnabled = !state.guideEnabled;
   updateGuideButtonState();
   renderEditor();
+  updateGuideProgress();
+  setDirty(true);
   statusText.textContent = state.guideEnabled ? "Color-by-number guide shown." : "Color-by-number guide hidden.";
 });
 
@@ -1156,6 +2025,7 @@ syncAdminUi();
 const controlsPanel = $("controlsPanel");
 const exportPanel = $("exportPanel");
 const drawerBackdrop = $("drawerBackdrop");
+const appShell = document.querySelector(".app-shell");
 
 function anyDrawerOpen() {
   return controlsPanel.classList.contains("drawer-open") || exportPanel.classList.contains("drawer-open");
@@ -1164,7 +2034,16 @@ function anyDrawerOpen() {
 function syncDrawerUi() {
   $("toolsToggleBtn").setAttribute("aria-expanded", String(controlsPanel.classList.contains("drawer-open")));
   $("outputsToggleBtn").setAttribute("aria-expanded", String(exportPanel.classList.contains("drawer-open")));
-  drawerBackdrop.hidden = !anyDrawerOpen();
+
+  // The editor windows are intentionally non-modal. Keep the canvas usable
+  // everywhere outside the floating panel, Canva-style.
+  drawerBackdrop.hidden = true;
+}
+
+function closePanel(panel, focusCanvas = true) {
+  panel.classList.remove("drawer-open");
+  syncDrawerUi();
+  if (focusCanvas) $("canvasViewport").focus({ preventScroll: true });
 }
 
 function closeDrawers() {
@@ -1174,18 +2053,137 @@ function closeDrawers() {
   $("canvasViewport").focus({ preventScroll: true });
 }
 
+function getPanelSafeBounds(panel) {
+  const shellRect = appShell.getBoundingClientRect();
+  const toolbar = document.querySelector(".workspace-toolbar");
+  const statusbar = document.querySelector(".statusbar");
+  const toolbarRect = toolbar?.getBoundingClientRect();
+  const statusRect = statusbar?.getBoundingClientRect();
+
+  const sideMargin = window.innerWidth <= 780 ? 7 : 10;
+  const topGap = 8;
+  const bottomGap = 8;
+  const horizontalScrollbarReserve = 18;
+
+  // The panel starts below the matrix/zoom toolbar. At the bottom, leave
+  // enough space for both the horizontal canvas scrollbar and status bar.
+  const minTop = toolbarRect
+    ? Math.max(sideMargin, toolbarRect.bottom - shellRect.top + topGap)
+    : sideMargin;
+  const maxBottom = statusRect
+    ? Math.min(shellRect.height - sideMargin, statusRect.top - shellRect.top - horizontalScrollbarReserve - bottomGap)
+    : shellRect.height - sideMargin;
+
+  const rect = panel.getBoundingClientRect();
+  const maxLeft = Math.max(sideMargin, shellRect.width - rect.width - sideMargin);
+  const maxTop = Math.max(minTop, maxBottom - rect.height);
+
+  return { shellRect, sideMargin, minTop, maxTop, maxLeft };
+}
+
+function clampPanelToWorkspace(panel) {
+  if (window.innerWidth <= 780 || !panel.classList.contains("drawer-open")) return;
+
+  const { sideMargin, minTop, maxTop, maxLeft } = getPanelSafeBounds(panel);
+  const currentLeft = Number.parseFloat(panel.style.left);
+  const currentTop = Number.parseFloat(panel.style.top);
+
+  if (Number.isFinite(currentLeft)) {
+    panel.style.left = `${clamp(currentLeft, sideMargin, maxLeft)}px`;
+  }
+
+  if (Number.isFinite(currentTop)) {
+    panel.style.top = `${clamp(currentTop, minTop, maxTop)}px`;
+  }
+}
+
 function toggleDrawer(targetPanel) {
   const shouldOpen = !targetPanel.classList.contains("drawer-open");
-  controlsPanel.classList.remove("drawer-open");
-  exportPanel.classList.remove("drawer-open");
-  if (shouldOpen) targetPanel.classList.add("drawer-open");
+
+  // Tools and Outputs are independent floating windows. Opening one no longer
+  // closes the other or blocks editing on the canvas.
+  if (shouldOpen) {
+    targetPanel.classList.add("drawer-open");
+    requestAnimationFrame(() => clampPanelToWorkspace(targetPanel));
+  } else {
+    targetPanel.classList.remove("drawer-open");
+  }
+
   syncDrawerUi();
+}
+
+function makePanelDraggable(panel) {
+  const head = panel.querySelector(".drawer-head");
+  if (!head) return;
+
+  let dragging = false;
+  let pointerId = null;
+  let grabX = 0;
+  let grabY = 0;
+
+  head.addEventListener("pointerdown", (event) => {
+    if (window.innerWidth <= 780 || event.button !== 0) return;
+    if (event.target.closest("button, input, select, textarea, a")) return;
+
+    const panelRect = panel.getBoundingClientRect();
+    const { shellRect, sideMargin, minTop, maxTop, maxLeft } = getPanelSafeBounds(panel);
+
+    // Convert the current visual position to explicit workspace coordinates,
+    // clamped inside the safe region between the editor toolbar and footer.
+    panel.style.left = `${clamp(panelRect.left - shellRect.left, sideMargin, maxLeft)}px`;
+    panel.style.top = `${clamp(panelRect.top - shellRect.top, minTop, maxTop)}px`;
+    panel.style.right = "auto";
+    panel.style.bottom = "auto";
+
+    grabX = event.clientX - panelRect.left;
+    grabY = event.clientY - panelRect.top;
+    dragging = true;
+    pointerId = event.pointerId;
+    panel.classList.add("window-dragging");
+    head.setPointerCapture?.(pointerId);
+    event.preventDefault();
+  });
+
+  head.addEventListener("pointermove", (event) => {
+    if (!dragging || event.pointerId !== pointerId) return;
+
+    const { shellRect, sideMargin, minTop, maxTop, maxLeft } = getPanelSafeBounds(panel);
+
+    const left = clamp(event.clientX - shellRect.left - grabX, sideMargin, maxLeft);
+    const top = clamp(event.clientY - shellRect.top - grabY, minTop, maxTop);
+    panel.style.left = `${left}px`;
+    panel.style.top = `${top}px`;
+  });
+
+  const endDrag = (event) => {
+    if (!dragging || event.pointerId !== pointerId) return;
+    dragging = false;
+    panel.classList.remove("window-dragging");
+    try { head.releasePointerCapture?.(pointerId); } catch (error) {}
+    pointerId = null;
+  };
+
+  head.addEventListener("pointerup", endDrag);
+  head.addEventListener("pointercancel", endDrag);
 }
 
 $("toolsToggleBtn").addEventListener("click", () => toggleDrawer(controlsPanel));
 $("outputsToggleBtn").addEventListener("click", () => toggleDrawer(exportPanel));
-drawerBackdrop.addEventListener("click", closeDrawers);
-document.querySelectorAll("[data-close-drawer]").forEach((button) => button.addEventListener("click", closeDrawers));
+
+document.querySelectorAll("[data-close-drawer]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const panel = button.closest(".drawer");
+    if (panel) closePanel(panel);
+  });
+});
+
+makePanelDraggable(controlsPanel);
+makePanelDraggable(exportPanel);
+
+window.addEventListener("resize", () => {
+  clampPanelToWorkspace(controlsPanel);
+  clampPanelToWorkspace(exportPanel);
+});
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && anyDrawerOpen()) {
@@ -1193,6 +2191,21 @@ document.addEventListener("keydown", (event) => {
     closeDrawers();
   }
 });
+
+
+window.addEventListener("keyup", (event) => {
+  if (event.key === " ") stopOriginalCompare();
+});
+window.addEventListener("blur", stopOriginalCompare);
+
+function toggleShortcutHelp(force) {
+  const panel = $("shortcutHelp");
+  const show = typeof force === "boolean" ? force : panel.hidden;
+  panel.hidden = !show;
+}
+
+$("helpBtn").addEventListener("click", () => toggleShortcutHelp());
+$("closeShortcutHelpBtn").addEventListener("click", () => toggleShortcutHelp(false));
 
 // =========================================================
 // Self-contained project save / continue / open
@@ -1203,6 +2216,7 @@ const PROJECT_VERSION = 1;
 const PROJECT_DB_NAME = "csec303-pixel-art-generator";
 const PROJECT_STORE_NAME = "projects";
 const PROJECT_LAST_KEY = "last-saved-project";
+const PROJECT_RECOVERY_KEY = "autosave-recovery";
 
 function clonePlain(value) {
   return JSON.parse(JSON.stringify(value));
@@ -1228,6 +2242,13 @@ function buildProjectSnapshot() {
       guideAssignments: clonePlain(state.guideAssignments),
       guideLegend: clonePlain(state.guideLegend),
       guideEnabled: state.guideEnabled,
+      brushSize: state.brushSize,
+      colorResolution: state.colorResolution,
+    },
+    student: {
+      name: $("studentNameInput")?.value || "",
+      section: $("studentSectionInput")?.value || "",
+      activity: $("activityNameInput")?.value || "Pixel Art",
     },
     settings: {
       opacity: Number($("opacitySlider").value),
@@ -1274,41 +2295,49 @@ function openProjectDatabase() {
   });
 }
 
-async function storeLastProject(project) {
+async function storeProjectByKey(project, key) {
   const db = await openProjectDatabase();
   try {
     await new Promise((resolve, reject) => {
       const tx = db.transaction(PROJECT_STORE_NAME, "readwrite");
-      tx.objectStore(PROJECT_STORE_NAME).put(project, PROJECT_LAST_KEY);
-      tx.oncomplete = () => resolve();
+      tx.objectStore(PROJECT_STORE_NAME).put(project, key);
+      tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error || new Error("Could not save the project locally."));
       tx.onabort = () => reject(tx.error || new Error("Local project save was aborted."));
     });
-  } finally {
-    db.close();
-  }
+  } finally { db.close(); }
 }
 
-async function readLastProject() {
+async function readProjectByKey(key) {
   const db = await openProjectDatabase();
   try {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(PROJECT_STORE_NAME, "readonly");
-      const request = tx.objectStore(PROJECT_STORE_NAME).get(PROJECT_LAST_KEY);
+      const request = tx.objectStore(PROJECT_STORE_NAME).get(key);
       request.onsuccess = () => resolve(request.result || null);
       request.onerror = () => reject(request.error || new Error("Could not read the saved project."));
     });
-  } finally {
-    db.close();
-  }
+  } finally { db.close(); }
 }
 
+async function deleteProjectByKey(key) {
+  const db = await openProjectDatabase();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(PROJECT_STORE_NAME, "readwrite");
+      tx.objectStore(PROJECT_STORE_NAME).delete(key);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || new Error("Could not clear recovery data."));
+    });
+  } finally { db.close(); }
+}
+
+const storeLastProject = (project) => storeProjectByKey(project, PROJECT_LAST_KEY);
+const readLastProject = () => readProjectByKey(PROJECT_LAST_KEY);
+
 function projectFilename(project) {
-  const stamp = String(project.savedAt || "project")
-    .replace(/[:.]/g, "-")
-    .replace("T", "_")
-    .replace("Z", "");
-  return `CSEC303_Pixel_Art_Creator_${stamp}.csec303pixel`;
+  const stamp = String(project.savedAt || "project").replace(/[:.]/g, "-").replace("T", "_").replace("Z", "");
+  return `${submissionPrefix()}_${stamp}.csec303pixel`;
 }
 
 function downloadProjectSnapshot(project) {
@@ -1372,7 +2401,9 @@ async function restoreProjectSnapshot(project) {
   state.imageHeight = referenceImage.naturalHeight || Math.max(0, Math.round(Number(saved.imageHeight) || 0));
   state.presetLongSide = clamp(Math.round(Number(saved.presetLongSide) || 30), 4, 200);
   state.pixels = saved.pixels.map((pixel) => typeof pixel === "string" ? pixel : null);
-  state.tool = ["pencil", "eraser", "picker"].includes(saved.tool) ? saved.tool : "pencil";
+  state.tool = ["pencil", "eraser", "picker", "bucket"].includes(saved.tool) ? saved.tool : "pencil";
+  state.brushSize = clamp(Math.round(Number.isFinite(Number(saved.brushSize)) ? Number(saved.brushSize) : 0), MIN_BRUSH_SIZE, MAX_BRUSH_SIZE);
+  state.colorResolution = ["full", "16", "8", "4", "2"].includes(String(saved.colorResolution || "full")) ? String(saved.colorResolution || "full") : "full";
   state.color = /^#[0-9a-f]{6}$/i.test(saved.color || "") ? saved.color : "#111827";
   state.zoom = clamp(Number(saved.zoom) || 1, 0.5, 5);
   state.imagePalette = Array.isArray(saved.imagePalette) ? clonePlain(saved.imagePalette) : [];
@@ -1383,6 +2414,13 @@ async function restoreProjectSnapshot(project) {
   state.guideEnabled = Boolean(saved.guideEnabled && state.guideAssignments.length === cols * rows);
   state.drawing = false;
   state.lastPaintedIndex = -1;
+  state.undoStack = [];
+  state.redoStack = [];
+  state.currentStrokeChanges = null;
+  state.quantizationPixelsVersion += 1;
+  state.quantizationPaletteCache = null;
+  invalidateReferenceSampleCache();
+  updateUndoButtonState();
 
   $("gridCols").value = cols;
   $("gridRows").value = rows;
@@ -1396,6 +2434,10 @@ async function restoreProjectSnapshot(project) {
 
   $("showReference").checked = settings.showReference !== false;
   $("showGrid").checked = settings.showGrid !== false;
+  $("studentNameInput").value = project.student?.name || "";
+  $("studentSectionInput").value = project.student?.section || "";
+  $("activityNameInput").value = project.student?.activity || "Pixel Art";
+  $("colorResolutionSelect").value = state.colorResolution;
   referenceImage.style.display = referenceImage.src && $("showReference").checked ? "block" : "none";
 
   if (state.imageWidth && state.imageHeight) {
@@ -1410,8 +2452,11 @@ async function restoreProjectSnapshot(project) {
   configureEditorCanvas();
   updateColorReadout();
   updateToolSelection();
+  updateBrushUi();
   updateMatrixInfo();
+  updateImageStats();
   renderImagePalette(state.imagePalette);
+  refreshFloatingPaletteFromImage();
   renderGuideLegend(state.guideLegend);
   updateGuideButtonState();
   renderEditor();
@@ -1420,6 +2465,7 @@ async function restoreProjectSnapshot(project) {
 
   requestAnimationFrame(() => centerCanvasView(false));
   closeDrawers();
+  setDirty(false);
   statusText.textContent = `Project restored · ${cols} × ${rows} matrix.`;
 }
 
@@ -1446,6 +2492,8 @@ async function saveCurrentProject() {
   }
 
   downloadProjectSnapshot(project);
+  await deleteProjectByKey(PROJECT_RECOVERY_KEY).catch(() => {});
+  setDirty(false);
   statusText.textContent = localSaved
     ? "Project saved locally and downloaded as a portable project file."
     : "Project downloaded. Local browser save was unavailable.";
@@ -1506,8 +2554,81 @@ document.addEventListener("keydown", (event) => {
   } else if (key === "o") {
     event.preventDefault();
     $("projectFileInput").click();
+  } else if (key === "z" && !isTypingTarget(event.target) && !event.shiftKey) {
+    event.preventDefault();
+    undoLastChange();
+  } else if ((key === "y" || (key === "z" && event.shiftKey)) && !isTypingTarget(event.target)) {
+    event.preventDefault();
+    redoLastChange();
   }
 });
 
+$("undoBtn").addEventListener("click", undoLastChange);
+$("redoBtn").addEventListener("click", redoLastChange);
+$("dismissReminderBtn").addEventListener("click", dismissSaveReminder);
+
+window.addEventListener("beforeunload", (event) => {
+  if (!state.isDirty) return;
+  event.preventDefault();
+  event.returnValue = "";
+});
+
+async function autosaveRecovery() {
+  if (!state.isDirty) return;
+  try {
+    const recovery = buildProjectSnapshot();
+    recovery.recovery = true;
+    recovery.autoSavedAt = new Date().toISOString();
+    await storeProjectByKey(recovery, PROJECT_RECOVERY_KEY);
+    $("autosaveStatus").textContent = `Recovery saved ${new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}`;
+  } catch (error) {
+    console.warn("Recovery autosave failed:", error);
+    $("autosaveStatus").textContent = "Recovery autosave unavailable";
+  }
+}
+
+async function checkRecoveryOnStartup() {
+  try {
+    const recovery = await readProjectByKey(PROJECT_RECOVERY_KEY);
+    if (!recovery) return;
+    window.__csecRecoveryProject = recovery;
+    $("recoveryModal").hidden = false;
+  } catch (error) {
+    console.warn("Could not check recovery:", error);
+  }
+}
+
+$("recoverProjectBtn").addEventListener("click", async () => {
+  const recovery = window.__csecRecoveryProject;
+  $("recoveryModal").hidden = true;
+  if (!recovery) return;
+  try {
+    await restoreProjectSnapshot(recovery);
+    setDirty(true);
+    statusText.textContent = "Recovered the latest unsaved project copy. Save when ready.";
+  } catch (error) {
+    statusText.textContent = `Could not recover project: ${error.message}`;
+  }
+});
+
+$("discardRecoveryBtn").addEventListener("click", async () => {
+  $("recoveryModal").hidden = true;
+  window.__csecRecoveryProject = null;
+  await deleteProjectByKey(PROJECT_RECOVERY_KEY).catch(() => {});
+  statusText.textContent = "Recovery copy discarded.";
+});
+
+setInterval(autosaveRecovery, AUTOSAVE_INTERVAL_MS);
+checkRecoveryOnStartup();
+
 refreshContinueAvailability();
 syncDrawerUi();
+updateUndoButtonState();
+showSaveReminder();
+updateBrushUi();
+updateToolSelection();
+renderFloatingPalette(DEFAULT_FLOATING_PALETTE, "Quick Palette");
+$("colorResolutionSelect").value = state.colorResolution;
+updateImageStats();
+updateGuideProgress();
+setDirty(false);

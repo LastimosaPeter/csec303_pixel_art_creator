@@ -135,3 +135,17 @@ Use the **Admin** button in the top bar and enter the instructor access code. On
 Because this project is a static website, the admin code is a convenience lock rather than secure server-side authentication.
 
 - `footer-mark.png` — lower-left footer artwork supplied for the site.
+
+
+## Final editor features
+
+- Pixel inspector with RGB and grayscale values
+- Hold Space to compare against the original reference
+- Color-by-Number completion progress
+- Undo and Redo (Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z)
+- 25-second local recovery autosave and crash recovery prompt
+- Student/section/activity metadata and submission-aware filenames
+- Export validation for blank/incomplete work
+- `?` keyboard shortcut help window
+- Digital image information: resolution, pixel count, sampling reduction, RGB bit depth
+- Non-destructive Full RGB / 16 / 8 / 4 / 2-color quantization preview

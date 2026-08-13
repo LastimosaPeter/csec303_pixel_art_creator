@@ -25,11 +25,19 @@
       <button id="saveProjectBtn" class="top-action" type="button" title="Save locally and download a project file (Ctrl+S)">Save</button>
       <button id="continueProjectBtn" class="top-action" type="button" disabled title="Continue the last project saved in this browser">Continue</button>
       <button id="openProjectBtn" class="top-action" type="button" title="Open a .csec303pixel project (Ctrl+O)">Open</button>
+      <button id="undoBtn" class="top-action" type="button" disabled title="Undo the last drawing change (Ctrl+Z)">Undo</button>
+      <button id="redoBtn" class="top-action" type="button" disabled title="Redo the last undone change (Ctrl+Y / Ctrl+Shift+Z)">Redo</button>
+      <button id="helpBtn" class="top-action help-action" type="button" title="Keyboard shortcuts (?)">?</button>
       <input id="projectFileInput" type="file" accept=".csec303pixel,.json,application/json" hidden />
       <button id="adminModeBtn" class="top-action admin-entry" type="button" aria-haspopup="dialog">Admin</button>
       <button id="resetBtn" class="top-action danger" type="button">Reset</button>
     </nav>
   </header>
+
+  <div id="saveReminder" class="save-reminder" hidden>
+    <div class="save-reminder-copy"><strong>Reminder:</strong> Save your progress often. Use <kbd>Ctrl</kbd> + <kbd>S</kbd> or the <strong>Save</strong> button before closing the site.</div>
+    <button id="dismissReminderBtn" class="save-reminder-close" type="button" aria-label="Dismiss save reminder">Got it</button>
+  </div>
 
   <main class="app-shell">
     <section class="workspace-panel">
@@ -38,7 +46,7 @@
           <strong id="matrixLabel">30 × 30 matrix</strong>
           <span id="pixelCountLabel">900 pixels</span>
         </div>
-        <span id="referenceMoveHint" class="key-hint">WASD pan · R center · wheel zoom up to 500%</span>
+        <span id="referenceMoveHint" class="key-hint">WASD pan · right-drag hand · Space compare · ? shortcuts</span>
         <div class="zoom-controls" title="Use the mouse wheel over the canvas to zoom from 50% to 500%">
           <button id="zoomOutBtn" class="icon-button" type="button" aria-label="Zoom out">−</button>
           <span id="zoomLabel">100%</span>
@@ -51,20 +59,22 @@
           <div id="pixelStage" class="pixel-stage">
             <img id="referenceImage" alt="Uploaded reference" draggable="false" />
             <canvas id="pixelGrid" class="pixel-canvas" aria-label="Pixel drawing matrix"></canvas>
+            <canvas id="gridOverlay" class="grid-overlay" aria-hidden="true"></canvas>
           </div>
         </div>
       </div>
 
       <div class="statusbar">
         <span id="statusText">Upload a reference image or start drawing.</span>
-        <span id="cursorInfo">Pixel: —</span>
+        <span id="autosaveStatus" class="autosave-status">Recovery autosave ready</span>
+        <span id="cursorInfo" class="pixel-inspector">Pixel: —</span>
       </div>
     </section>
 
     <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
 
     <aside id="controlsPanel" class="panel drawer drawer-left controls-panel" aria-label="Tools">
-      <div class="drawer-head">
+      <div class="drawer-head" title="Drag to move this window">
         <div>
           <strong>Tools</strong>
           <span>Reference, grid and drawing</span>
@@ -73,6 +83,16 @@
       </div>
 
       <div class="drawer-scroll">
+        <section class="control-group no-divider">
+          <h2>Student & Submission</h2>
+          <div class="submission-fields">
+            <label><span>Student name</span><input id="studentNameInput" type="text" maxlength="80" placeholder="e.g. Juan Dela Cruz" /></label>
+            <label><span>Section</span><input id="studentSectionInput" type="text" maxlength="40" placeholder="e.g. CS 3A" /></label>
+            <label><span>Activity</span><input id="activityNameInput" type="text" maxlength="60" value="Pixel Art" /></label>
+          </div>
+          <p class="microcopy">These details are included in the project and used to name exported files.</p>
+        </section>
+
         <section class="control-group">
           <h2>Reference Image</h2>
           <label class="file-drop" for="imageUpload">
@@ -92,6 +112,27 @@
             <input id="showReference" type="checkbox" checked />
             <span>Show reference image</span>
           </label>
+        </section>
+
+        <section class="control-group">
+          <h2>Image Information</h2>
+          <div class="image-stats">
+            <div><span>Original</span><strong id="originalDimensionsInfo">—</strong><small id="originalPixelsInfo">No reference image</small></div>
+            <div><span>Pixel Art</span><strong id="pixelArtDimensionsInfo">30 × 30</strong><small id="pixelArtPixelsInfo">900 pixels</small></div>
+            <div><span>Sampling Reduction</span><strong id="samplingReductionInfo">—</strong><small>Spatial resolution</small></div>
+            <div><span>Color Data</span><strong>RGB · 8-bit/channel</strong><small>24 bits/pixel</small></div>
+          </div>
+          <label class="quantization-control" for="colorResolutionSelect">
+            <span>Color resolution preview</span>
+            <select id="colorResolutionSelect">
+              <option value="full">Full RGB</option>
+              <option value="16">16 colors</option>
+              <option value="8">8 colors</option>
+              <option value="4">4 colors</option>
+              <option value="2">2 colors</option>
+            </select>
+          </label>
+          <p class="microcopy">Color reduction is non-destructive. It changes the editor/output preview while preserving the original stored pixel colors.</p>
         </section>
 
         <section class="control-group">
@@ -126,10 +167,21 @@
         <section class="control-group">
           <h2>Drawing</h2>
           <div class="tool-buttons" role="group" aria-label="Drawing tools">
-            <button class="tool active" type="button" data-tool="pencil">✎ Pencil</button>
-            <button class="tool" type="button" data-tool="eraser">⌫ Eraser</button>
-            <button class="tool" type="button" data-tool="picker">⌾ Pick</button>
+            <button class="tool active" type="button" data-tool="pencil" title="P · Pencil">✎ Pencil</button>
+            <button class="tool" type="button" data-tool="eraser" title="E · Eraser">⌫ Eraser</button>
+            <button class="tool" type="button" data-tool="picker" title="I · Pick color">⌾ Pick</button>
+            <button class="tool" type="button" data-tool="bucket" title="B · Fill bucket">▧ Fill</button>
           </div>
+
+          <div class="brush-controls" aria-label="Brush size controls">
+            <span class="brush-label">Brush radius</span>
+            <div class="brush-actions">
+              <button id="brushDecreaseBtn" class="brush-button" type="button" title="[ · Smaller brush radius">[</button>
+              <strong id="brushSizeValue">1 px</strong>
+              <button id="brushIncreaseBtn" class="brush-button" type="button" title="] · Larger brush radius">]</button>
+            </div>
+          </div>
+          <p class="microcopy brush-hint">Shortcuts: <strong>P</strong> Pencil · <strong>E</strong> Eraser · <strong>I</strong> Pick · <strong>B</strong> Fill · <strong>[ ]</strong> Brush radius</p>
 
           <label class="color-row">
             <span>Pixel color</span>
@@ -142,14 +194,14 @@
           </div>
 
           <div class="palette" aria-label="Quick colors">
-            <button class="swatch" data-color="#000000" style="--swatch:#000000" aria-label="Black"></button>
-            <button class="swatch" data-color="#ffffff" style="--swatch:#ffffff" aria-label="White"></button>
-            <button class="swatch" data-color="#ef4444" style="--swatch:#ef4444" aria-label="Red"></button>
-            <button class="swatch" data-color="#22c55e" style="--swatch:#22c55e" aria-label="Green"></button>
-            <button class="swatch" data-color="#3b82f6" style="--swatch:#3b82f6" aria-label="Blue"></button>
-            <button class="swatch" data-color="#eab308" style="--swatch:#eab308" aria-label="Yellow"></button>
-            <button class="swatch" data-color="#a855f7" style="--swatch:#a855f7" aria-label="Purple"></button>
-            <button class="swatch" data-color="#f97316" style="--swatch:#f97316" aria-label="Orange"></button>
+            <button class="swatch" data-color="#000000" data-shortcut="F1" style="--swatch:#000000" aria-label="Black" title="F1 · Black"></button>
+            <button class="swatch" data-color="#ffffff" data-shortcut="F2" style="--swatch:#ffffff" aria-label="White" title="F2 · White"></button>
+            <button class="swatch" data-color="#ef4444" data-shortcut="F3" style="--swatch:#ef4444" aria-label="Red" title="F3 · Red"></button>
+            <button class="swatch" data-color="#22c55e" data-shortcut="F4" style="--swatch:#22c55e" aria-label="Green" title="F4 · Green"></button>
+            <button class="swatch" data-color="#3b82f6" data-shortcut="F5" style="--swatch:#3b82f6" aria-label="Blue" title="F5 · Blue"></button>
+            <button class="swatch" data-color="#eab308" data-shortcut="F6" style="--swatch:#eab308" aria-label="Yellow" title="F6 · Yellow"></button>
+            <button class="swatch" data-color="#a855f7" data-shortcut="F7" style="--swatch:#a855f7" aria-label="Purple" title="F7 · Purple"></button>
+            <button class="swatch" data-color="#f97316" data-shortcut="F8" style="--swatch:#f97316" aria-label="Orange" title="F8 · Orange"></button>
           </div>
 
           <div id="imagePaletteWrap" class="image-palette-wrap" hidden>
@@ -166,10 +218,14 @@
 
         <section class="control-group">
           <h2>Color-by-Number Assist</h2>
-          <p class="help-text">Generate a numbered guide from the uploaded image. Correctly colored cells clear their number automatically. Use <strong>F1–F10</strong> to select guide colors 1–10.</p>
+          <p class="help-text">Generate a numbered guide from the uploaded image. Correctly colored cells clear their number automatically. Use <strong>F1–F10</strong> for guide colors when available. By default, <strong>F1–F8</strong> select the 8 quick colors above.</p>
           <div class="assist-buttons">
             <button id="generateGuideBtn" class="button secondary no-top" type="button">Generate Guide</button>
             <button id="toggleGuideBtn" class="button secondary no-top" type="button" disabled>Show Guide</button>
+          </div>
+          <div id="guideProgressWrap" class="guide-progress" hidden>
+            <div class="guide-progress-head"><span>Completion</span><strong id="guideProgressText">0 / 0 · 0%</strong></div>
+            <div class="guide-progress-track"><span id="guideProgressBar" style="width:0%"></span></div>
           </div>
           <div id="guideLegendWrap" class="guide-legend-wrap" hidden>
             <div class="guide-legend-head">
@@ -193,7 +249,7 @@
     </aside>
 
     <aside id="exportPanel" class="panel drawer drawer-right export-panel" aria-label="Outputs">
-      <div class="drawer-head">
+      <div class="drawer-head" title="Drag to move this window">
         <div>
           <strong>Outputs</strong>
           <span>RGB, grayscale and channels</span>
@@ -243,6 +299,51 @@
     </aside>
   </main>
 
+
+  <div id="recoveryModal" class="modal-backdrop" hidden>
+    <section class="utility-modal" role="dialog" aria-modal="true" aria-labelledby="recoveryModalTitle">
+      <div class="admin-modal-head">
+        <div><strong id="recoveryModalTitle">Recover unsaved work?</strong><span>A local recovery copy was found.</span></div>
+      </div>
+      <p class="utility-modal-copy">The browser saved a recovery copy while the project had unsaved changes. Restore it before starting a new project?</p>
+      <div class="admin-modal-actions">
+        <button id="discardRecoveryBtn" class="button secondary no-top" type="button">Discard</button>
+        <button id="recoverProjectBtn" class="button admin-primary" type="button">Recover Project</button>
+      </div>
+    </section>
+  </div>
+
+  <div id="exportValidationModal" class="modal-backdrop" hidden>
+    <section class="utility-modal" role="dialog" aria-modal="true" aria-labelledby="exportValidationTitle">
+      <div class="admin-modal-head">
+        <div><strong id="exportValidationTitle">Check before exporting</strong><span>Some work may still be incomplete.</span></div>
+        <button id="closeExportValidationBtn" class="drawer-close" type="button" aria-label="Close export check">×</button>
+      </div>
+      <div id="exportValidationMessages" class="validation-messages"></div>
+      <div class="admin-modal-actions">
+        <button id="continueEditingBtn" class="button secondary no-top" type="button">Continue Editing</button>
+        <button id="exportAnywayBtn" class="button admin-primary" type="button">Export Anyway</button>
+      </div>
+    </section>
+  </div>
+
+  <section id="shortcutHelp" class="shortcut-help-window" hidden aria-label="Keyboard shortcuts">
+    <div class="shortcut-help-head">
+      <div><strong>Keyboard Shortcuts</strong><span>Press ? to show or hide</span></div>
+      <button id="closeShortcutHelpBtn" class="drawer-close" type="button" aria-label="Close shortcut help">×</button>
+    </div>
+    <div class="shortcut-grid">
+      <kbd>P</kbd><span>Pencil</span><kbd>E</kbd><span>Eraser</span>
+      <kbd>I</kbd><span>Pick color</span><kbd>B</kbd><span>Fill bucket</span>
+      <kbd>[ / ]</kbd><span>Brush radius</span><kbd>F1–F8</kbd><span>Palette colors</span>
+      <kbd>Ctrl+Z</kbd><span>Undo</span><kbd>Ctrl+Y</kbd><span>Redo</span>
+      <kbd>Ctrl+S</kbd><span>Save project</span><kbd>Ctrl+O</kbd><span>Open project</span>
+      <kbd>WASD</kbd><span>Pan canvas</span><kbd>R</kbd><span>Recenter</span>
+      <kbd>Right-drag</kbd><span>Hand pan</span><kbd>Space</kbd><span>Hold original</span>
+      <kbd>Wheel</kbd><span>Zoom</span><kbd>?</kbd><span>Toggle this help</span>
+    </div>
+  </section>
+
   <div id="adminModal" class="modal-backdrop" hidden>
     <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="adminModalTitle">
       <div class="admin-modal-head">
@@ -262,6 +363,16 @@
         </div>
       </form>
     </section>
+  </div>
+
+  <div id="floatingPalette" class="floating-palette" aria-label="Floating drawing palette">
+    <span id="floatingPaletteLabel" class="floating-palette-label">Quick Palette</span>
+    <div id="floatingPaletteColors" class="floating-palette-colors"></div>
+    <span class="floating-palette-divider" aria-hidden="true">|</span>
+    <label class="floating-palette-picker-wrap" for="floatingPalettePicker" title="Quick color picker">
+      <span class="floating-palette-picker-label">Color</span>
+      <input id="floatingPalettePicker" class="floating-palette-picker" type="color" value="#111827" aria-label="Floating palette color picker" />
+    </label>
   </div>
 
   <img class="site-footer-mark" src="footer-mark.png" alt="" aria-hidden="true" />

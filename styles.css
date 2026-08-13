@@ -1764,3 +1764,675 @@ footer {
     max-width: 28vw;
   }
 }
+
+
+.top-action[disabled] {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.save-reminder {
+  position: fixed;
+  top: 68px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: min(720px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border: 1px solid #d8c9f6;
+  border-radius: 12px;
+  background: rgba(255,255,255,.96);
+  box-shadow: 0 10px 30px rgba(17,24,39,.12);
+  z-index: 42;
+}
+
+.save-reminder[hidden] {
+  display: none;
+}
+
+.save-reminder-copy {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.save-reminder kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.save-reminder-close {
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+
+
+
+
+
+
+
+@media (max-width: 760px) {
+  .save-reminder {
+    top: 60px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    transform: none;
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+
+/* Canva-style non-modal editor windows */
+.drawer-backdrop {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+.panel.drawer {
+  top: 10px;
+  bottom: auto;
+  height: calc(100% - 20px);
+  max-height: calc(100% - 20px);
+  width: 330px;
+  pointer-events: auto;
+  transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease;
+}
+
+.drawer-left {
+  left: 10px;
+  right: auto;
+}
+
+.drawer-right {
+  right: 10px;
+  left: auto;
+}
+
+.drawer-head {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.drawer-head:active,
+.panel.drawer.window-dragging .drawer-head {
+  cursor: grabbing;
+}
+
+.panel.drawer.window-dragging {
+  transition: none;
+  box-shadow: 0 22px 60px rgba(15, 23, 42, .24);
+}
+
+/* The panel is the only thing that receives pointer events; the uncovered
+   canvas remains editable while Tools/Outputs are open. */
+.workspace-panel,
+.canvas-viewport,
+.pixel-stage,
+.pixel-canvas {
+  pointer-events: auto;
+}
+
+@media (max-width: 780px) {
+  .drawer-head {
+    cursor: default;
+    touch-action: auto;
+  }
+
+  .panel.drawer {
+    top: 5px;
+    bottom: 5px;
+    height: auto;
+    max-height: none;
+  }
+}
+
+
+/* =========================================================
+   Floating-window safe area
+   Keep Tools / Outputs clear of editor chrome and scrollbars.
+   ========================================================= */
+:root {
+  --editor-window-top-safe: 50px;
+  --editor-window-bottom-safe: 52px;
+}
+
+.panel.drawer {
+  top: var(--editor-window-top-safe) !important;
+  bottom: auto !important;
+  width: 304px;
+  max-width: min(304px, calc(100vw - 24px));
+  height: min(660px, calc(100% - var(--editor-window-top-safe) - var(--editor-window-bottom-safe)));
+  max-height: calc(100% - var(--editor-window-top-safe) - var(--editor-window-bottom-safe));
+}
+
+.drawer-left {
+  left: 10px;
+}
+
+.drawer-right {
+  right: 10px;
+}
+
+/* Keep the supplied mark above the horizontal canvas scrollbar. */
+.site-footer-mark {
+  left: 12px;
+  bottom: 58px;
+  width: 108px;
+  max-width: 15vw;
+}
+
+
+@media (max-width: 780px) {
+  :root {
+    --editor-window-top-safe: 47px;
+    --editor-window-bottom-safe: 46px;
+  }
+
+  .panel.drawer {
+    top: var(--editor-window-top-safe) !important;
+    bottom: auto !important;
+    left: 7px !important;
+    right: 7px !important;
+    width: auto;
+    max-width: none;
+    height: min(620px, calc(100% - var(--editor-window-top-safe) - var(--editor-window-bottom-safe)));
+    max-height: calc(100% - var(--editor-window-top-safe) - var(--editor-window-bottom-safe));
+  }
+
+  .site-footer-mark {
+    left: 8px;
+    bottom: 52px;
+    width: 88px;
+    max-width: 25vw;
+  }
+}
+
+
+.tool-buttons {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.brush-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 10px 0 6px;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.brush-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.brush-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brush-button {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+#brushSizeValue {
+  min-width: 40px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.brush-hint {
+  margin-top: 0;
+  margin-bottom: 10px;
+}
+
+.site-footer-mark {
+  width: 156px;
+  max-width: 22vw;
+}
+
+@media (max-width: 780px) {
+  .site-footer-mark {
+    width: 122px;
+    max-width: 34vw;
+  }
+}
+
+
+
+@media (max-width: 780px) {
+}
+
+
+/* Grid lines live on a dedicated overlay canvas so painting and erasing can
+   never overwrite, darken, or partially clear them. */
+.grid-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  image-rendering: pixelated;
+  background: transparent;
+  z-index: 3;
+}
+
+.pixel-canvas {
+  z-index: 2;
+}
+
+#referenceImage {
+  z-index: 1;
+}
+
+.brush-button {
+  border-radius: 50%;
+}
+
+.floating-palette {
+  position: fixed;
+  left: 50%;
+  bottom: 48px;
+  transform: translateX(-50%);
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: min(760px, calc(100vw - 360px));
+  padding: 8px 11px;
+  border: 1px solid rgba(132, 56, 220, .16);
+  border-radius: 14px;
+  background: rgba(255,255,255,.94);
+  box-shadow: 0 10px 28px rgba(17,24,39,.11);
+  backdrop-filter: blur(10px);
+  overflow: visible;
+}
+
+.floating-palette-label {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.floating-palette-colors {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: visible;
+}
+
+.floating-palette-swatch {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: var(--swatch);
+  overflow: visible;
+}
+
+.floating-palette-swatch.active {
+  outline: 2px solid #8438dc;
+  outline-offset: 2px;
+}
+
+.floating-palette-swatch kbd {
+  position: absolute;
+  left: 50%;
+  bottom: -11px;
+  transform: translateX(-50%);
+  min-width: 18px;
+  padding: 1px 4px;
+  border: 1px solid #d1d5db;
+  border-radius: 5px;
+  background: #fff;
+  color: #475569;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1.2;
+  box-shadow: 0 2px 5px rgba(15,23,42,.08);
+}
+
+@media (max-width: 980px) {
+  .floating-palette {
+    max-width: calc(100vw - 250px);
+  }
+  .floating-palette-label { display: none; }
+  .floating-palette-picker-label { display: none; }
+}
+
+@media (max-width: 700px) {
+  .floating-palette {
+    left: 8px;
+    right: 176px;
+    bottom: 45px;
+    transform: none;
+    max-width: none;
+  }
+  .floating-palette-swatch {
+    width: 27px;
+    height: 27px;
+    flex-basis: 27px;
+  }
+}
+
+
+.floating-palette-divider {
+  color: #94a3b8;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.floating-palette-picker-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.floating-palette-picker-label {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.floating-palette-picker {
+  width: 34px;
+  height: 34px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #fff;
+}
+
+
+.canvas-viewport.hand-pan-active,
+.canvas-viewport.hand-pan-active * {
+  cursor: grabbing !important;
+}
+
+
+/* Final footer placement: intentionally anchored close to the bottom edge. */
+.site-footer-mark {
+  left: 12px;
+  bottom: 8px;
+}
+
+@media (max-width: 780px) {
+  .site-footer-mark {
+    left: 8px;
+    bottom: 6px;
+  }
+}
+
+
+.help-action {
+  min-width: 34px;
+  font-weight: 800;
+  color: #8438dc;
+}
+
+.autosave-status {
+  margin-left: auto;
+  margin-right: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.pixel-inspector {
+  min-width: 290px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.submission-fields {
+  display: grid;
+  gap: 8px;
+}
+
+.submission-fields label span,
+.quantization-control > span {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.submission-fields input,
+.quantization-control select {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 9px 10px;
+  background: #fff;
+  color: var(--text);
+}
+
+.image-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.image-stats > div {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+
+.image-stats span,
+.image-stats strong,
+.image-stats small {
+  display: block;
+}
+
+.image-stats span {
+  color: var(--muted);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  font-weight: 700;
+}
+
+.image-stats strong {
+  margin-top: 3px;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.image-stats small {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.quantization-control {
+  display: block;
+  margin-top: 10px;
+}
+
+.guide-progress {
+  margin-top: 10px;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+
+.guide-progress-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+}
+
+.guide-progress-track {
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: #e5e7eb;
+  overflow: hidden;
+}
+
+.guide-progress-track span {
+  display: block;
+  height: 100%;
+  background: #8438dc;
+  border-radius: inherit;
+  transition: width .15s ease;
+}
+
+.utility-modal {
+  width: min(430px, calc(100vw - 28px));
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: #fff;
+  padding: 15px;
+  box-shadow: 0 24px 70px rgba(15,23,42,.22);
+}
+
+.utility-modal-copy {
+  margin: 12px 0 15px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.validation-messages {
+  display: grid;
+  gap: 7px;
+  margin: 12px 0 15px;
+}
+
+.validation-message {
+  padding: 8px 10px;
+  border: 1px solid #fde68a;
+  border-radius: 9px;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.shortcut-help-window {
+  position: fixed;
+  top: 74px;
+  right: 18px;
+  z-index: 60;
+  width: min(460px, calc(100vw - 36px));
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(255,255,255,.97);
+  box-shadow: 0 18px 55px rgba(15,23,42,.18);
+  overflow: hidden;
+}
+
+.shortcut-help-window[hidden] { display: none; }
+
+.shortcut-help-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.shortcut-help-head strong,
+.shortcut-help-head span { display: block; }
+.shortcut-help-head strong { font-size: 13px; }
+.shortcut-help-head span { margin-top: 2px; color: var(--muted); font-size: 10px; }
+
+.shortcut-grid {
+  display: grid;
+  grid-template-columns: auto 1fr auto 1fr;
+  gap: 7px 9px;
+  padding: 12px;
+  align-items: center;
+  font-size: 11px;
+}
+
+.shortcut-grid kbd {
+  display: inline-block;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pixel-stage.compare-original #pixelGrid,
+.pixel-stage.compare-original #gridOverlay {
+  opacity: 0;
+}
+
+.pixel-stage.compare-original #referenceImage {
+  opacity: 1 !important;
+  display: block !important;
+}
+
+@media (max-width: 900px) {
+  .pixel-inspector { min-width: 0; }
+  .autosave-status { display: none; }
+}
+
+@media (max-width: 600px) {
+  .shortcut-grid { grid-template-columns: auto 1fr; }
+  .image-stats { grid-template-columns: 1fr; }
+}
+
+/* Keep Beyond the Pixel above the bottom status/footer bar. */
+.site-footer-mark {
+  bottom: 36px;
+}
+
+@media (max-width: 780px) {
+  .site-footer-mark {
+    bottom: 34px;
+  }
+}
