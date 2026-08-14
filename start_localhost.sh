@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
+set -e
 cd "$(dirname "$0")"
-echo "CSEC.303 | Pixel Art Creator is starting at http://localhost:8000"
-echo "Press Ctrl+C to stop the local server."
-python3 -m http.server 8000
+python3 "$(pwd)/local_server.py" 8000

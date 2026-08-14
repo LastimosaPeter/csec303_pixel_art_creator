@@ -25,6 +25,7 @@
     <nav id="topActions" class="top-actions" aria-label="Editor actions">
       <button id="toolsToggleBtn" class="top-action" type="button" aria-expanded="false" aria-controls="controlsPanel">Tools</button>
       <button id="outputsToggleBtn" class="top-action" type="button" aria-expanded="false" aria-controls="exportPanel">Outputs</button>
+      <button id="learnDipBtn" class="top-action learn-action" type="button" aria-expanded="false" aria-controls="learnPanel">Learn DIP</button>
       <span class="top-divider" aria-hidden="true"></span>
       <button id="saveProjectBtn" class="top-action" type="button" title="Save locally and download a project file (Ctrl+S)">Save</button>
       <button id="continueProjectBtn" class="top-action" type="button" disabled title="Continue the last project saved in this browser">Continue</button>
@@ -346,6 +347,215 @@
       </div>
     </section>
   </div>
+
+  <aside id="learnPanel" class="panel drawer drawer-right dip-panel" aria-label="Learn Digital Image Processing">
+    <div class="drawer-head" title="Drag to move this window">
+      <div>
+        <strong>Learn DIP</strong>
+        <span>P01 lesson companion</span>
+      </div>
+      <button class="drawer-close" type="button" data-close-drawer aria-label="Close Learn DIP">×</button>
+    </div>
+
+    <div class="drawer-scroll dip-learning-scroll">
+      <section class="dip-hero">
+        <span class="dip-kicker">CSEC.303 · DIGITAL IMAGE PROCESSING</span>
+        <h2>How Images Become Data</h2>
+        <p>A picture may be worth a thousand words, but to a computer it is mostly numbers. This companion follows the current P01 lesson resource and connects its concepts directly to the Pixel Art Creator.</p>
+        <div class="dip-resource-actions">
+          <a class="button primary dip-download" href="resources/CSEC303_P01_How_Images_Become_Data.pdf?v=20260814-visualfix" download="CSEC303_P01_How_Images_Become_Data.pdf" type="application/pdf">Download P01 PDF</a>
+          <button class="button secondary dip-visual-jump" type="button" data-open-dip-tab="visuals">View Visual Guides</button>
+        </div>
+        <p class="dip-resource-meta">PDF · 27 pages · Current P01 lesson resource</p>
+      </section>
+
+      <nav class="dip-tabs" aria-label="DIP lesson sections">
+        <button class="dip-tab active" type="button" data-dip-tab="overview">Overview</button>
+        <button class="dip-tab" type="button" data-dip-tab="chapter1">Chapter 1</button>
+        <button class="dip-tab" type="button" data-dip-tab="visuals">Visual Guides (9)</button>
+        <button class="dip-tab" type="button" data-dip-tab="review">Quick Check</button>
+      </nav>
+
+      <div class="dip-tab-panels">
+        <section class="dip-tab-panel active" data-dip-panel="overview">
+          <article class="dip-note dip-note-purple">
+            <strong>The most important rule</strong>
+            <p>Do not only look at an image and think about what it depicts. Ask how the computer represents it: inspect pixel values, dimensions, channels, bit depth, sampling, and the numerical structure underneath the picture.</p>
+          </article>
+
+          <div class="dip-flow" aria-label="How visual information becomes digital data">
+            <span>Physical Scene</span><b>→</b><span>Illumination</span><b>→</b><span>Optical System</span><b>→</b><span>Sensor</span><b>→</b><span>Electrical Signal</span><b>→</b><span>Sampling</span><b>→</b><span>Quantization</span><b>→</b><span>Digital Image</span>
+          </div>
+
+          <h3>Lesson roadmap</h3>
+          <div class="dip-app-links">
+            <div><strong>I · Image Formation and Sensing</strong><span>How light and physical measurements become image values.</span></div>
+            <div><strong>II · Pixels, Channels, and Resolution</strong><span>How spatial positions and numerical values describe an image.</span></div>
+            <div><strong>III · Sampling, Quantization, and Aliasing</strong><span>How continuous information becomes discrete data—and what can go wrong.</span></div>
+            <div><strong>IV · Pixel Relationships</strong><span>How neighborhoods and adjacency let algorithms reason about structures.</span></div>
+          </div>
+
+          <div class="dip-featured-visuals-head">
+            <div><span class="dip-kicker">FROM THE P01 PDF</span><h3>Visual Guides</h3><p>These figures are taken from today's lesson resource. Open the full Visual Guides tab for all nine examples.</p></div>
+            <button class="button secondary" type="button" data-open-dip-tab="visuals">See all 9</button>
+          </div>
+          <div class="dip-featured-visuals">
+            <button class="dip-featured-figure" type="button" data-open-dip-tab="visuals" aria-label="Open visual guides: image formation"><img src="assets/dip/image-formation.webp?v=20260814-visualfix" alt="Image formation diagram from the P01 lesson"><span><strong>Image Formation</strong><small>Scene → sensing → digitized image</small></span></button>
+            <button class="dip-featured-figure" type="button" data-open-dip-tab="visuals" aria-label="Open visual guides: RGB channels"><img src="assets/dip/rgb-channels.webp?v=20260814-visualfix" alt="RGB channel diagram from the P01 lesson"><span><strong>RGB Channels</strong><small>Red, green, and blue components</small></span></button>
+            <button class="dip-featured-figure" type="button" data-open-dip-tab="visuals" aria-label="Open visual guides: aliasing"><img src="assets/dip/aliasing-zebra.webp?v=20260814-visualfix" alt="Zebra aliasing example from the P01 lesson"><span><strong>Aliasing</strong><small>Insufficient spatial sampling</small></span></button>
+            <button class="dip-featured-figure" type="button" data-open-dip-tab="visuals" aria-label="Open visual guides: pixel neighborhoods"><img src="assets/dip/pixel-neighborhoods.webp?v=20260814-visualfix" alt="Pixel neighborhood diagrams from the P01 lesson"><span><strong>Pixel Neighborhoods</strong><small>4-, diagonal, and 8-neighbors</small></span></button>
+          </div>
+
+          <h3>See it inside this editor</h3>
+          <div class="dip-app-links">
+            <div><strong>Pixel Inspector</strong><span>Coordinates answer “Where?”; RGB/gray values answer “What is there?”</span></div>
+            <div><strong>Matrix Size</strong><span>Changing the grid demonstrates spatial sampling and spatial resolution.</span></div>
+            <div><strong>Color Resolution</strong><span>Reducing available colors demonstrates quantization and intensity resolution.</span></div>
+            <div><strong>RGB Outputs</strong><span>Separates a color image into red, green, and blue channels.</span></div>
+            <div><strong>Reference vs Pixel Art</strong><span>Compare a continuous-looking source with a finite grid of stored samples.</span></div>
+          </div>
+        </section>
+
+        <section class="dip-tab-panel" data-dip-panel="chapter1" hidden>
+          <div class="dip-section-heading">
+            <span>CHAPTER 1</span>
+            <h3>Digital Image Fundamentals</h3>
+            <p>How images are formed, represented as pixels, and converted into numerical information a computer can process.</p>
+          </div>
+
+          <details class="dip-lesson" open>
+            <summary>1.1 · What is a digital image?</summary>
+            <div class="dip-lesson-body">
+              <p>An image describes how visual intensity varies across space. A digital image represents those variations using a finite collection of discrete numerical values.</p>
+              <div class="dip-formula"><span>Physical image function</span><strong>0 ≤ f(x, y) &lt; ∞</strong><small>nonnegative and finite intensity</small></div>
+              <div class="dip-formula"><span>Digital grayscale sample</span><strong>I(x, y)</strong><small>x = column, y = row, I = stored value</small></div>
+              <article class="dip-note"><strong>Interpretation</strong><p>Each matrix location is a spatial sample. In a raster image, that sample is called a pixel.</p></article>
+            </div>
+          </details>
+
+          <details class="dip-lesson" open>
+            <summary>1.2–1.4 · From the physical world to numbers</summary>
+            <div class="dip-lesson-body">
+              <p>The values in an image do not appear arbitrarily. Energy from a scene is collected by an optical system, measured by a sensor, converted to an electrical response, sampled at discrete locations, and quantized into finite values.</p>
+              <div class="dip-formula"><span>Simplified visible-light model</span><strong>f(x, y) = i(x, y) r(x, y)</strong><small>observed intensity = illumination × reflectance</small></div>
+              <p>A camera therefore measures energy—not the object itself. CMOS and CCD sensors convert incident energy into electrical measurements that later become digital values.</p>
+            </div>
+          </details>
+
+          <details class="dip-lesson" open>
+            <summary>1.5–1.7 · Pixels, matrices, and RGB channels</summary>
+            <div class="dip-lesson-body">
+              <p>A pixel has two important properties: a <strong>position</strong> and a <strong>value</strong>. Coordinates identify where the sample is; its stored number describes intensity or color information at that location.</p>
+              <div class="dip-formula"><span>Pixel count</span><strong>Number of pixels = M × N</strong><small>M rows × N columns</small></div>
+              <div class="dip-formula"><span>RGB pixel</span><strong>I(x, y) = [R(x, y), G(x, y), B(x, y)]</strong></div>
+              <p>RGB is additive: red, green, and blue light combine to produce the displayed color. In a conventional 8-bit-per-channel representation, each channel normally ranges from 0 to 255.</p>
+            </div>
+          </details>
+
+          <details class="dip-lesson">
+            <summary>1.8 · Bit depth</summary>
+            <div class="dip-lesson-body">
+              <p>Bit depth controls how many code values are available for a channel. Every additional bit doubles the number of possible levels.</p>
+              <div class="dip-formula"><span>Possible levels</span><strong>L = 2<sup>b</sup></strong><small>8 bits → 256 levels, usually 0–255</small></div>
+              <p>A common RGB pixel uses 8 bits for each of three channels: 24 bits per pixel. The number 255 is the largest 8-bit unsigned value because counting begins at zero.</p>
+            </div>
+          </details>
+
+          <details class="dip-lesson">
+            <summary>1.9–1.12 · Spatial resolution, intensity resolution, and dynamic range</summary>
+            <div class="dip-lesson-body">
+              <div class="dip-compare">
+                <div><strong>Spatial Resolution</strong><span>How many locations are sampled?</span><small>Related to pixel dimensions and sampling density.</small></div>
+                <div><strong>Intensity Resolution</strong><span>How many values can each pixel use?</span><small>Related to bit depth and encoding precision.</small></div>
+              </div>
+              <p>More pixels can preserve finer spatial structure, but more pixels alone do not guarantee a sharper or better image. Optics, focus, sensor performance, motion, noise, exposure, and processing also matter.</p>
+              <div class="dip-formula"><span>Simplified dynamic range</span><strong>DR = I<sub>max</sub> / I<sub>min</sub></strong></div>
+            </div>
+          </details>
+
+          <details class="dip-lesson" open>
+            <summary>1.13–1.17 · Sampling and quantization</summary>
+            <div class="dip-lesson-body">
+              <div class="dip-compare">
+                <div><strong>Sampling</strong><span>Where do we measure?</span><small>Converts continuous spatial coordinates into discrete pixel locations.</small></div>
+                <div><strong>Quantization</strong><span>What numerical value do we store?</span><small>Maps a measurement to one of a finite number of allowed values.</small></div>
+              </div>
+              <article class="dip-note"><strong>Memory aid</strong><p>Sampling creates the grid. Quantization assigns the numbers.</p></article>
+              <p>The final raster image is discrete in two ways: discrete in <strong>space</strong> because only specific pixel locations are stored, and discrete in <strong>value</strong> because each pixel has a finite set of representable values.</p>
+            </div>
+          </details>
+
+          <details class="dip-lesson">
+            <summary>1.18–1.20 · Aliasing, Nyquist, and anti-aliasing</summary>
+            <div class="dip-lesson-body">
+              <p>Aliasing occurs when spatial detail changes faster than the sampling grid can represent accurately. Fine structure may become distorted, disappear, or turn into false patterns such as jaggies and moiré.</p>
+              <div class="dip-formula"><span>Nyquist principle</span><strong>f<sub>s</sub> ≥ 2f<sub>max</sub></strong><small>sample at least twice the highest frequency that must be represented</small></div>
+              <p>Anti-aliasing reduces these artifacts by filtering or smoothing detail that the target sampling grid cannot represent faithfully. It does not create new detail.</p>
+            </div>
+          </details>
+
+          <details class="dip-lesson" open>
+            <summary>1.21–1.27 · Pixel relationships and adjacency</summary>
+            <div class="dip-lesson-body">
+              <p>Most image-processing algorithms do not treat pixels in isolation. Edges, regions, connected components, morphology, segmentation, and region growing all depend on relationships between neighboring pixels.</p>
+              <div class="dip-neighborhoods">
+                <div><strong>4-neighborhood</strong><pre>  N\nW P E\n  S</pre><small>Shares an edge.</small></div>
+                <div><strong>8-neighborhood</strong><pre>N N N\nN P N\nN N N</pre><small>Shares an edge or corner.</small></div>
+              </div>
+              <p>Changing the adjacency rule can change how many objects an algorithm detects. Mixed adjacency gives priority to direct 4-neighbor connections and uses diagonal connections only when they do not introduce ambiguous alternatives.</p>
+            </div>
+          </details>
+
+          <article class="dip-note dip-note-purple dip-final-takeaway">
+            <strong>Chapter 1 takeaway</strong>
+            <p>A digital image is a numerical representation of physical measurements: sensing produces measurements, sampling chooses locations, quantization assigns finite values, and pixel relationships give algorithms a way to reason about image structure.</p>
+          </article>
+        </section>
+
+        <section class="dip-tab-panel" data-dip-panel="visuals" hidden>
+          <div class="dip-section-heading">
+            <span>VISUAL GUIDE</span>
+            <h3>Visual Guides from the P01 PDF</h3>
+            <p>Selected figures from today's 27-page PDF are shown here so students can connect the editor to the examples used in class.</p>
+          </div>
+
+          <div class="dip-figure-grid">
+            <figure class="dip-figure"><img src="assets/dip/image-formation.webp?v=20260814-visualfix" alt="Diagram showing a scene, illumination, imaging system, image plane, and digitized output" loading="lazy"><figcaption><strong>Image formation</strong><span>A physical scene is converted from energy and measurements into a digitized image.</span></figcaption></figure>
+            <figure class="dip-figure"><img src="assets/dip/rgb-channels.webp?v=20260814-visualfix" alt="Red, green, and blue image channels displayed as separate layers" loading="lazy"><figcaption><strong>RGB channels</strong><span>A color image can be treated as separate red, green, and blue intensity channels.</span></figcaption></figure>
+            <figure class="dip-figure dip-figure-tall"><img src="assets/dip/rgb-components.webp?v=20260814-visualfix" alt="Full color image and red, green, and blue components" loading="lazy"><figcaption><strong>RGB components</strong><span>The visible image results from combining the three channel components.</span></figcaption></figure>
+            <figure class="dip-figure"><img src="assets/dip/bit-depth.webp?v=20260814-visualfix" alt="Same grayscale portrait represented at different bit depths" loading="lazy"><figcaption><strong>Bit depth</strong><span>More available intensity levels can produce smoother tonal transitions.</span></figcaption></figure>
+            <figure class="dip-figure"><img src="assets/dip/spatial-resolution.webp?v=20260814-visualfix" alt="Hand radiograph at higher and lower spatial resolution" loading="lazy"><figcaption><strong>Spatial resolution</strong><span>Lower spatial resolution reduces the amount of structural detail represented.</span></figcaption></figure>
+            <figure class="dip-figure"><img src="assets/dip/aliasing-zebra.webp?v=20260814-visualfix" alt="Zebra image shown at progressively lower spatial resolutions with frequency-domain examples" loading="lazy"><figcaption><strong>Aliasing from insufficient sampling</strong><span>Fine stripe patterns become distorted as the sampling grid becomes too coarse.</span></figcaption></figure>
+            <figure class="dip-figure dip-figure-wide"><img src="assets/dip/anti-aliasing.webp?v=20260814-visualfix" alt="Rasterized cube with jagged edges compared with a smoother anti-aliased version" loading="lazy"><figcaption><strong>Anti-aliasing</strong><span>Intermediate edge values create a smoother representation on a finite pixel grid.</span></figcaption></figure>
+            <figure class="dip-figure dip-figure-wide"><img src="assets/dip/pixel-neighborhoods.webp?v=20260814-visualfix" alt="Diagrams of four-neighbors, diagonal neighbors, and eight-neighborhood around a center pixel" loading="lazy"><figcaption><strong>Pixel neighborhoods</strong><span>4-neighbors, diagonal neighbors, and the combined 8-neighborhood define local pixel relationships.</span></figcaption></figure>
+            <figure class="dip-figure dip-figure-wide"><img src="assets/dip/moire.webp?v=20260814-visualfix" alt="Fine-line engraving used to demonstrate moire interference patterns" loading="lazy"><figcaption><strong>Moiré and false texture</strong><span>Fine repeating structures can interact with a sampling grid and create patterns that were not present in the original scene.</span></figcaption></figure>
+          </div>
+        </section>
+
+        <section class="dip-tab-panel" data-dip-panel="review" hidden>
+          <div class="dip-section-heading">
+            <span>QUICK CHECK</span>
+            <h3>Explain it instead of memorizing it</h3>
+            <p>Answer first, then open the item to compare your explanation with the lesson concept.</p>
+          </div>
+
+          <details class="dip-question"><summary>1. Why is a digital image considered discrete?</summary><p>Because a computer stores a finite set of spatial sample locations and finite numerical values rather than infinitely many positions and infinitely precise measurements.</p></details>
+          <details class="dip-question"><summary>2. What does a camera sensor actually measure?</summary><p>It measures energy—normally light—after that energy has interacted with a scene and passed through the optical system.</p></details>
+          <details class="dip-question"><summary>3. Why is a pixel both a location and a value?</summary><p>The coordinates identify where the spatial sample exists, while its stored intensity or channel values describe the information measured at that location.</p></details>
+          <details class="dip-question"><summary>4. What is the difference between spatial and intensity resolution?</summary><p>Spatial resolution concerns how many locations sample the scene; intensity resolution concerns how finely the value at each location can be represented.</p></details>
+          <details class="dip-question"><summary>5. Why does an 8-bit channel have values 0–255?</summary><p>Eight bits provide 2⁸ = 256 possible code values. Because unsigned counting starts at zero, those values run from 0 through 255.</p></details>
+          <details class="dip-question"><summary>6. What is the difference between sampling and quantization?</summary><p>Sampling determines where measurements are taken. Quantization determines which finite numerical value is stored for each measurement.</p></details>
+          <details class="dip-question"><summary>7. Why can insufficient sampling create false patterns?</summary><p>If the image contains detail that changes faster than the grid can represent, high-frequency structure can be misrepresented as another pattern, producing aliasing such as jaggies or moiré.</p></details>
+          <details class="dip-question"><summary>8. Why can 4-connectivity and 8-connectivity produce different detected objects?</summary><p>4-connectivity allows only edge-sharing neighbors, while 8-connectivity also allows diagonal contact. Pixels touching only at corners can therefore be separate under one rule and connected under the other.</p></details>
+
+          <article class="dip-note dip-note-purple dip-final-takeaway">
+            <strong>Final reminder</strong>
+            <p>You understand digital images by examining them closely, tracing how light becomes numbers, comparing resolutions and intensity levels, observing artifacts, and asking why the image changes.</p>
+          </article>
+        </section>
+      </div>
+    </div>
+  </aside>
 
   <section id="shortcutHelp" class="shortcut-help-window" hidden aria-label="Keyboard shortcuts">
     <div class="shortcut-help-head">

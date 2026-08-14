@@ -2215,16 +2215,18 @@ document.addEventListener("pointerdown", (event) => {
 
 const controlsPanel = $("controlsPanel");
 const exportPanel = $("exportPanel");
+const learnPanel = $("learnPanel");
 const drawerBackdrop = $("drawerBackdrop");
 const appShell = document.querySelector(".app-shell");
 
 function anyDrawerOpen() {
-  return controlsPanel.classList.contains("drawer-open") || exportPanel.classList.contains("drawer-open");
+  return controlsPanel.classList.contains("drawer-open") || exportPanel.classList.contains("drawer-open") || learnPanel.classList.contains("drawer-open");
 }
 
 function syncDrawerUi() {
   $("toolsToggleBtn").setAttribute("aria-expanded", String(controlsPanel.classList.contains("drawer-open")));
   $("outputsToggleBtn").setAttribute("aria-expanded", String(exportPanel.classList.contains("drawer-open")));
+  $("learnDipBtn").setAttribute("aria-expanded", String(learnPanel.classList.contains("drawer-open")));
 
   // The editor windows are intentionally non-modal. Keep the canvas usable
   // everywhere outside the floating panel, Canva-style.
@@ -2240,6 +2242,7 @@ function closePanel(panel, focusCanvas = true) {
 function closeDrawers() {
   controlsPanel.classList.remove("drawer-open");
   exportPanel.classList.remove("drawer-open");
+  learnPanel.classList.remove("drawer-open");
   syncDrawerUi();
   $("canvasViewport").focus({ preventScroll: true });
 }
@@ -2359,7 +2362,14 @@ function makePanelDraggable(panel) {
 }
 
 $("toolsToggleBtn").addEventListener("click", () => toggleDrawer(controlsPanel));
-$("outputsToggleBtn").addEventListener("click", () => toggleDrawer(exportPanel));
+$("outputsToggleBtn").addEventListener("click", () => {
+  if (!exportPanel.classList.contains("drawer-open")) learnPanel.classList.remove("drawer-open");
+  toggleDrawer(exportPanel);
+});
+$("learnDipBtn").addEventListener("click", () => {
+  if (!learnPanel.classList.contains("drawer-open")) exportPanel.classList.remove("drawer-open");
+  toggleDrawer(learnPanel);
+});
 
 document.querySelectorAll("[data-close-drawer]").forEach((button) => {
   button.addEventListener("click", () => {
@@ -2370,10 +2380,12 @@ document.querySelectorAll("[data-close-drawer]").forEach((button) => {
 
 makePanelDraggable(controlsPanel);
 makePanelDraggable(exportPanel);
+makePanelDraggable(learnPanel);
 
 window.addEventListener("resize", () => {
   clampPanelToWorkspace(controlsPanel);
   clampPanelToWorkspace(exportPanel);
+  clampPanelToWorkspace(learnPanel);
   if (window.innerWidth > 820) setMobileMenuOpen(false);
   applyZoom();
 });
@@ -2391,6 +2403,31 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+
+function setDipTab(tabName) {
+  const valid = new Set(["overview", "chapter1", "visuals", "review"]);
+  const selected = valid.has(tabName) ? tabName : "overview";
+
+  document.querySelectorAll("[data-dip-tab]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.dipTab === selected);
+  });
+  document.querySelectorAll("[data-dip-panel]").forEach((panel) => {
+    const active = panel.dataset.dipPanel === selected;
+    panel.classList.toggle("active", active);
+    panel.hidden = !active;
+  });
+
+  const scroll = learnPanel?.querySelector(".drawer-scroll");
+  if (scroll) scroll.scrollTop = 0;
+}
+
+document.querySelectorAll("[data-dip-tab]").forEach((button) => {
+  button.addEventListener("click", () => setDipTab(button.dataset.dipTab));
+});
+
+document.querySelectorAll("[data-open-dip-tab]").forEach((button) => {
+  button.addEventListener("click", () => setDipTab(button.dataset.openDipTab));
+});
 
 window.addEventListener("keyup", (event) => {
   if (event.key === " ") stopOriginalCompare();

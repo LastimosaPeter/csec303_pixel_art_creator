@@ -51,16 +51,16 @@ F1–F10   Select Color-by-Number guide colors 1–10
 Esc      Close an open Tools/Outputs drawer
 ```
 
-> Browser-local saves belong to the same site/origin. When testing locally, continue using the same `http://localhost:8000` address. The downloaded `.csec303pixel` file is the portable backup.
+> Browser-local saves belong to the same site/origin. When testing locally, continue using the same `http://127.0.0.1:8000` address. The downloaded `.csec303pixel` file is the portable backup.
 
 ## Run on localhost
 
 ### Windows
 
-Double-click `START_LOCALHOST_WINDOWS.bat`. It opens:
+Double-click `START_LOCALHOST_WINDOWS.bat`. The launcher always serves the folder it is stored in, disables browser caching, and opens the current build. It prefers:
 
 ```text
-http://localhost:8000
+http://127.0.0.1:8000
 ```
 
 Or run this command from the project folder:
@@ -149,3 +149,12 @@ Because this project is a static website, the admin code is a convenience lock r
 - `?` keyboard shortcut help window
 - Digital image information: resolution, pixel count, sampling reduction, RGB bit depth
 - Non-destructive Full RGB / 16 / 8 / 4 / 2-color quantization preview
+
+
+## Learn DIP
+The site includes a built-in P01 Chapter 1 Digital Image Processing lesson companion plus the downloadable `resources/CSEC303_P01_How_Images_Become_Data.pdf` resource and selected visual guides from that PDF.
+
+
+### Older localhost copy
+
+If another program or an older copy of this project is already using port 8000, the launcher automatically selects the next available port (for example 8001) and opens that address. The terminal also prints the exact project folder being served. This prevents an older `python -m http.server 8000` window from silently showing a stale version of the site.
